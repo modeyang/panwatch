@@ -30,6 +30,11 @@ npm workspaces。`apps/local-server` 是回环 HTTP 进程，`apps/web` 是浏�
 npm test            # node --test
 ```
 
+## CI
+
+推送任意分支或向 main 发起 PR 时，GitHub Actions 使用 Node.js 24 执行依赖安装、类型检查和测试。
+本地等价命令：`npm ci && npm run typecheck && npm test`。
+
 ## 状态
 
 骨架阶段：只有文档与目录，没有实现代码。
