@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 核对 [#10](https://github.com/modeyang/panwatch/issues/10) 七项验收，补齐午休、乱序、时间未知和 SQLite 提交失败恢复测试；乱序报价不再清空提醒基线，提交失败时页面显示降级。
+- 验证：`npm run typecheck`、`npm test`（78 项）；使用可延迟外键注入真实 SQLite COMMIT 失败；未验证真实盘中行情。
+- 文件：`CHANGELOG.md`、`apps/local-server/src/{alerts-http.test.ts,http.ts}`、`apps/web/index.html`、`packages/engine/src/{alerts.test.ts,quotes.ts}`。
+
 - 完成 [#21](https://github.com/modeyang/panwatch/issues/21)：延时及未知口径报价可参与同交易段提醒，事件存储并展示口径；旧事件迁移为未知口径，跨交易段旧报价仍清除基线。
 - 验证：`npm run typecheck` 通过，`npm test` 72 项通过，覆盖未知和延时触发、跨交易段、事件去重和旧表迁移；真实盘中供应商时效未验证。
 - 文件：`CHANGELOG.md`、`apps/local-server/src/alerts-http.test.ts`、`apps/web/index.html`、`docs/adr/0001-web-first-ports-and-adapters.md`、`packages/adapters/sqlite/store.ts`、`packages/engine/src/{alerts.ts,alerts.test.ts,domain.ts}`。
