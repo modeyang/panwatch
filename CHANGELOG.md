@@ -5,6 +5,11 @@
 - 增加最小 CI 门禁：Node.js 24 执行 `npm ci`、类型检查和测试，推送及面向 main 的 PR 自动触发；同分支旧运行自动取消，超时 10 分钟。
 - 文件：`.github/workflows/ci.yml`、`README.md`、`CHANGELOG.md`；本地与 GitHub Actions 验证结果见对应 PR。
 
+- 完成 [#4](https://github.com/modeyang/panwatch/issues/4)：新增沪深标的、分组归属的有序 SQLite 持久化、50 只去重上限、增删 HTTP 路由与待验证标的 UI。
+- 验证：`npm run typecheck` 通过；`npm test` 16 项通过；真实服务实测新增/跨组/重复/第 51 只/跨站/前导零/移除及进程重启持久化。
+- 限制：不接行情、不补全名称、不判定无效标的；CI 结果待 PR 创建后确认。
+- 文件：`apps/local-server/src/http.ts`、`apps/local-server/src/http.test.ts`、`apps/web/index.html`、`packages/adapters/sqlite/store.ts`、`packages/engine/src/domain.ts`、`packages/engine/src/index.ts`、`packages/engine/src/ports.ts`、`packages/engine/src/groups.test.ts`、`CHANGELOG.md`。
+
 - 完成 [#3](https://github.com/modeyang/panwatch/issues/3)：分组新建、改名、删除页面与同源接口；默认组不可删除，最多 10 组。
 - 验证：`npm test` 8 项通过、`npm run typecheck` 通过；浏览器实测页面操作与超限提示，真实进程实测接口、跨站拒绝和重启后 SQLite 持久化。
 - 限制：标的及分组归属的持久化尚未实现；使用假存储验证删除分组不改变其他组的归属。

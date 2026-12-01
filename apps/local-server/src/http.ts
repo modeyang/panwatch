@@ -12,7 +12,7 @@ function json(res: ServerResponse, status: number, value: unknown) {
 }
 
 export function createHttpServer(engine: GroupEngine) {
-  return createServer(async (req, res) => {
+  return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const address = req.socket.localAddress;
     const port = req.socket.localPort;
     if (address !== "127.0.0.1" || req.headers.host !== `127.0.0.1:${port}`) {
@@ -26,7 +26,26 @@ export function createHttpServer(engine: GroupEngine) {
       return res.end(page);
     }
     if (req.method === "GET" && req.url === "/api/health") return json(res, 200, { ok: true });
-    if (req.method === "GET" && req.url === "/api/state") return json(res, 200, { groups: engine.listGroups() });
+    if (req.method === "GET" && req.url === "/api/state") return json(res, 200, { groups: engine.listGroups(), stocks: engine.listStocks() });
+    const stockPath = /^(POST)\/api\/groups\/([^/?#]+)\/stocks$/.exec(`${req.method ?? ""}${req.url ?? ""}`);
+    const removeStockPath = req.method === "DELETE" && /^\/api\/groups\/([^/?#]+)\/stocks\/([^/?#]+)$/.exec(req.url ?? "");
+    if (removeStockPath) {
+      let groupId: string;
+      let stockId: string;
+      try {
+        groupId = decodeURIComponent(removeStockPath[1]);
+        stockId = decodeURIComponent(removeStockPath[2]);
+      } catch {
+        return json(res, 400, { error: "invalid-command" });
+      }
+      try {
+        const result = engine.removeStock(groupId, stockId);
+        if (result.ok) return res.writeHead(204).end();
+        return json(res, 404, { error: result.error });
+      } catch {
+        return json(res, 503, { error: "storage-unavailable" });
+      }
+    }
     const groupPath = (req.method === "DELETE" || req.method === "PATCH") && /^\/api\/groups\/([^/?#]+)$/.exec(req.url ?? "");
     if (groupPath && req.method === "DELETE") {
       let id: string;
@@ -45,7 +64,8 @@ export function createHttpServer(engine: GroupEngine) {
     }
     const createGroup = req.method === "POST" && req.url === "/api/groups";
     const renameGroup = req.method === "PATCH" ? groupPath : null;
-    if (!createGroup && !renameGroup && (req.method !== "POST" || req.url !== "/api/commands")) return json(res, 404, { error: "not-found" });
+    const addStock = req.method === "POST" ? stockPath : null;
+    if (!createGroup && !renameGroup && !addStock && (req.method !== "POST" || req.url !== "/api/commands")) return json(res, 404, { error: "not-found" });
 
     try {
       const chunks: Buffer[] = [];
@@ -57,6 +77,17 @@ export function createHttpServer(engine: GroupEngine) {
         chunks.push(data);
       }
       const command: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (addStock) {
+        if (!command || typeof command !== "object" || !("exchange" in command) || !("code" in command) || typeof command.exchange !== "string" || typeof command.code !== "string") {
+          return json(res, 400, { error: "invalid-code" });
+        }
+        let groupId: string;
+        try { groupId = decodeURIComponent(addStock[2]); } catch { return json(res, 400, { error: "invalid-command" }); }
+        const result = engine.addStock(groupId, command.exchange as "SSE" | "SZSE", command.code);
+        if (result.ok) return json(res, 201, result.value);
+        const status = result.error === "not-group" ? 404 : result.error === "invalid-code" ? 400 : 409;
+        return json(res, status, { error: result.error });
+      }
       if (createGroup || renameGroup) {
         if (!command || typeof command !== "object" || !("name" in command) || typeof command.name !== "string") {
           return json(res, 400, { error: "invalid-name" });
