@@ -34,9 +34,11 @@ test("manual refresh updates quotes, names and per-stock failure state", async (
   const added = groups.addStock("default", "SSE", "600000");
   assert.ok(added.ok);
   let failing = false;
+  let fetchCount = 0;
   const source: QuoteSource = {
     sourceId: "fake",
     async fetchQuotes(ids: readonly string[]): Promise<ReadonlyMap<string, QuoteOutcome>> {
+      fetchCount++;
       const outcomes = new Map<string, QuoteOutcome>();
       for (const id of ids) {
         if (failing) {
@@ -58,6 +60,8 @@ test("manual refresh updates quotes, names and per-stock failure state", async (
     const origin = `http://127.0.0.1:${port}`;
     const before = JSON.parse((await call(port, "/api/state")).body);
     assert.deepEqual([before.stocks[0].quote, before.stocks[0].lastError], [null, null]);
+    await call(port, "/api/state");
+    assert.equal(fetchCount, 0, "state reads must not call the quote source");
 
     const crossSite = await call(port, "/api/quotes/refresh", { method: "POST", origin: "https://evil.example" });
     assert.deepEqual([crossSite.status, JSON.parse(crossSite.body).error], [403, "invalid-origin"]);
@@ -77,6 +81,7 @@ test("manual refresh updates quotes, names and per-stock failure state", async (
     assert.deepEqual([failed.okCount, failed.failedCount, failed.results], [0, 1, [{ stockId: "SSE:600000", error: "timeout" }]]);
     const kept = JSON.parse((await call(port, "/api/state")).body);
     assert.deepEqual([kept.stocks[0].quote.last, kept.stocks[0].lastError], [102_000, "timeout"]);
+    assert.equal(fetchCount, 2, "only the two allowed explicit POST refreshes made requests");
   } finally {
     if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     store.close();
