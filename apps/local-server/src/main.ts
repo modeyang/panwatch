@@ -2,7 +2,8 @@ import { createGroupEngine } from "../../../packages/engine/src/index.ts";
 import { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
 import { createEastmoneyBarSource, createEastmoneyQuoteSource } from "../../../packages/adapters/eastmoney/index.ts";
 import { createHistoryEngine } from "../../../packages/engine/src/history.ts";
-import { createTencentQuoteSource } from "../../../packages/adapters/tencent/index.ts";
+import { createTencentBarSource, createTencentQuoteSource } from "../../../packages/adapters/tencent/index.ts";
+import type { BarSource } from "../../../packages/engine/src/ports.ts";
 import { openGroupStore } from "../../../packages/adapters/sqlite/store.ts";
 import { createHttpServer } from "./http.ts";
 import { readFileSync } from "node:fs";
@@ -13,6 +14,28 @@ const port = Number(process.env.PORT ?? "3000");
 const path = process.env.PANWATCH_DB ?? "panwatch.sqlite";
 // 备源切换就用一个环境变量，不搞插件系统。
 const source = process.env.PANWATCH_QUOTE_SOURCE === "tencent" ? createTencentQuoteSource() : createEastmoneyQuoteSource();
+
+// 日 K 源：eastmoney | tencent | auto（默认）。auto 先东财，失败或空结果再腾讯；
+// sourceId 跟随最近成功的源，缓存与覆盖仍按源隔离。
+function selectBarSource(): BarSource {
+  const mode = process.env.PANWATCH_BAR_SOURCE ?? "auto";
+  const tencent = createTencentBarSource();
+  if (mode === "tencent") return tencent;
+  const eastmoney = createEastmoneyBarSource();
+  if (mode === "eastmoney") return eastmoney;
+  let active: BarSource | null = null;
+  return {
+    get sourceId() { return (active ?? eastmoney).sourceId; },
+    async fetchDailyBars(query, signal) {
+      const first = active ?? eastmoney;
+      const result = await first.fetchDailyBars(query, signal);
+      if (result.ok && result.value.bars.length > 0) return result;
+      const fallback = await (first === eastmoney ? tencent : eastmoney).fetchDailyBars(query, signal);
+      if (fallback.ok && fallback.value.bars.length > 0) active = first === eastmoney ? tencent : eastmoney;
+      return fallback;
+    },
+  };
+}
 try {
   const store = openGroupStore(path);
   let engine: ReturnType<typeof createGroupEngine>;
@@ -26,7 +49,7 @@ try {
   const clock = { nowMs: Date.now, after(delay: number, task: () => void) { const id = setTimeout(task, delay); return () => clearTimeout(id); } };
   const quotes = createQuoteEngine({ store, source, calendar });
   const scheduler = createScheduler(clock, calendar, () => quotes.refresh());
-  const history = createHistoryEngine({ store, source: createEastmoneyBarSource(), calendar });
+  const history = createHistoryEngine({ store, source: selectBarSource(), calendar });
   const server = createHttpServer(engine, quotes, scheduler, history);
   server.on("error", (error) => {
     scheduler.stop();
