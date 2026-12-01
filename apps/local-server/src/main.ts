@@ -1,5 +1,6 @@
 import { createGroupEngine } from "../../../packages/engine/src/index.ts";
 import { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
+import { createAlertEngine } from "../../../packages/engine/src/alerts.ts";
 import { createEastmoneyBarSource, createEastmoneyQuoteSource } from "../../../packages/adapters/eastmoney/index.ts";
 import { createHistoryEngine } from "../../../packages/engine/src/history.ts";
 import { createTencentBarSource, createTencentQuoteSource } from "../../../packages/adapters/tencent/index.ts";
@@ -47,10 +48,12 @@ try {
   }
   const calendar = createMarketCalendar(JSON.parse(readFileSync(new URL("../data/calendar/cn-2026.json", import.meta.url), "utf8")));
   const clock = { nowMs: Date.now, after(delay: number, task: () => void) { const id = setTimeout(task, delay); return () => clearTimeout(id); } };
-  const quotes = createQuoteEngine({ store, source, calendar });
+  store.pruneAlertEvents(Date.now());
+  const alerts = createAlertEngine(store, calendar);
+  const quotes = createQuoteEngine({ store, source, calendar, commitRound: (work) => store.transaction(work), evaluate: alerts.evaluate, clearBaselines: alerts.clearBaselines });
   const scheduler = createScheduler(clock, calendar, () => quotes.refresh());
   const history = createHistoryEngine({ store, source: selectBarSource(), calendar });
-  const server = createHttpServer(engine, quotes, scheduler, history);
+  const server = createHttpServer(engine, quotes, scheduler, history, alerts);
   server.on("error", (error) => {
     scheduler.stop();
     console.error(`服务启动失败：${error.message}`);

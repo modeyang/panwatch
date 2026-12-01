@@ -5,6 +5,7 @@ import type { createGroupEngine } from "../../../packages/engine/src/index.ts";
 import type { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
 import type { createScheduler } from "../../../packages/engine/src/scheduler.ts";
 import type { createHistoryEngine } from "../../../packages/engine/src/history.ts";
+import type { createAlertEngine } from "../../../packages/engine/src/alerts.ts";
 
 type GroupEngine = ReturnType<typeof createGroupEngine>;
 type QuoteEngine = ReturnType<typeof createQuoteEngine>;
@@ -15,7 +16,7 @@ function json(res: ServerResponse, status: number, value: unknown) {
   res.end(JSON.stringify(value));
 }
 
-export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, scheduler?: ReturnType<typeof createScheduler>, history?: ReturnType<typeof createHistoryEngine>) {
+export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, scheduler?: ReturnType<typeof createScheduler>, history?: ReturnType<typeof createHistoryEngine>, alerts?: ReturnType<typeof createAlertEngine>) {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const address = req.socket.localAddress;
     const port = req.socket.localPort;
@@ -32,7 +33,19 @@ export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, sche
     if (req.method === "GET" && req.url === "/api/health") return json(res, 200, { ok: true });
     if (req.method === "GET" && req.url === "/api/state") {
       const stocks = quotes ? quotes.state() : engine.listStocks().map((stock) => ({ ...stock, quote: null, lastError: null }));
-      return json(res, 200, { groups: engine.listGroups(), stocks, ...(scheduler ? { scheduler: scheduler.status() } : {}) });
+      return json(res, 200, { groups: engine.listGroups(), stocks, ...(scheduler ? { scheduler: scheduler.status() } : {}), ...(alerts ? { alertRules: alerts.listRules(), alertEvents: alerts.listEvents() } : {}) });
+    }
+    if (req.method === "GET" && /^\/api\/alerts\/events(?:\?.*)?$/.test(req.url ?? "")) {
+      if (!alerts) return json(res, 503, { error: "alerts-unavailable" });
+      const limit = Number(new URL(req.url!, "http://127.0.0.1").searchParams.get("limit") ?? "100");
+      if (!Number.isInteger(limit) || limit < 1) return json(res, 400, { error: "invalid-limit" });
+      try { return json(res, 200, alerts.listEvents(limit)); } catch { return json(res, 503, { error: "storage-unavailable" }); }
+    }
+    const alertPath = /^\/api\/alerts\/rules\/([^/?#]+)$/.exec(req.url ?? "");
+    if (req.method === "DELETE" && alertPath) {
+      if (!alerts) return json(res, 503, { error: "alerts-unavailable" });
+      try { return alerts.deleteRule(decodeURIComponent(alertPath[1])) ? res.writeHead(204).end() : json(res, 404, { error: "not-found" }); }
+      catch { return json(res, 503, { error: "storage-unavailable" }); }
     }
     const barPath = req.method === "GET" && /^\/api\/stocks\/([^/?#]+)\/bars(?:\?([^#]*))?$/.exec(req.url ?? "");
     if (barPath) {
@@ -89,10 +102,12 @@ export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, sche
         return json(res, 503, { error: "storage-unavailable" });
       }
     }
+    const createAlert = req.method === "POST" && req.url === "/api/alerts/rules";
+    const editAlert = req.method === "PATCH" && alertPath;
     const createGroup = req.method === "POST" && req.url === "/api/groups";
     const renameGroup = req.method === "PATCH" ? groupPath : null;
     const addStock = req.method === "POST" ? stockPath : null;
-    if (!createGroup && !renameGroup && !addStock && (req.method !== "POST" || req.url !== "/api/commands")) return json(res, 404, { error: "not-found" });
+    if (!createAlert && !editAlert && !createGroup && !renameGroup && !addStock && (req.method !== "POST" || req.url !== "/api/commands")) return json(res, 404, { error: "not-found" });
 
     try {
       const chunks: Buffer[] = [];
@@ -104,6 +119,20 @@ export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, sche
         chunks.push(data);
       }
       const command: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (createAlert || editAlert) {
+        if (!alerts) return json(res, 503, { error: "alerts-unavailable" });
+        if (!command || typeof command !== "object" || Array.isArray(command)) return json(res, 400, { error: "invalid-rule" });
+        const obj = command as Record<string, unknown>;
+        const keys = createAlert ? ["stockId", "kind", "direction", "threshold", "enabled"] : ["kind", "direction", "threshold", "enabled"];
+        if (Object.keys(obj).some((key) => !keys.includes(key)) || (!createAlert && !Object.keys(obj).length)) return json(res, 400, { error: "invalid-rule" });
+        if (createAlert && obj.enabled === undefined) obj.enabled = true;
+        if (createAlert && (typeof obj.stockId !== "string" || typeof obj.kind !== "string" || typeof obj.direction !== "string" || typeof obj.threshold !== "number" || typeof obj.enabled !== "boolean")) return json(res, 400, { error: "invalid-rule" });
+        const result = createAlert
+          ? alerts.createRule({ stockId: String(obj.stockId), kind: obj.kind as "price" | "changeBps", direction: obj.direction as "up" | "down", threshold: Number(obj.threshold), enabled: Boolean(obj.enabled) })
+          : alerts.updateRule(decodeURIComponent(alertPath![1]), obj as Parameters<typeof alerts.updateRule>[1]);
+        if (result.ok) return json(res, createAlert ? 201 : 200, result.value);
+        return json(res, result.error === "not-found" ? 404 : ["rule-limit", "stock-not-watched"].includes(result.error) ? 409 : 400, { error: result.error });
+      }
       if (addStock) {
         if (!command || typeof command !== "object" || !("exchange" in command) || !("code" in command) || typeof command.exchange !== "string" || typeof command.code !== "string") {
           return json(res, 400, { error: "invalid-code" });
