@@ -1,0 +1,114 @@
+import type { FetchIssueKind, QuoteOutcome, QuoteStatus, Stock } from "./domain.ts";
+import type { QuoteSource, QuoteStore, StoredQuote } from "./ports.ts";
+
+// 契约文档：开市且供应商时间与本地时间差在 0–60 秒内才具备 fresh 时间条件。
+export const FRESH_WINDOW_MS = 60_000;
+export const ROUND_TIMEOUT_MS = 8_000;
+const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
+const SESSIONS = [
+  [9 * 60 + 30, 11 * 60 + 30],
+  [13 * 60, 15 * 60],
+] as const;
+
+// 只按上海时间的工作日交易时段判开收市；#6 的交易日历落地前，法定节假日会被误判为 open。
+export function sessionAt(nowMs: number): { phase: "open" | "closed"; sessionStartMs: number } {
+  const local = nowMs + SHANGHAI_OFFSET_MS;
+  const dayMs = ((local % 86_400_000) + 86_400_000) % 86_400_000;
+  const minutes = dayMs / 60_000;
+  const weekday = new Date(local).getUTCDay();
+  const window = SESSIONS.find(([start, end]) => minutes >= start && minutes < end);
+  if (weekday === 0 || weekday === 6 || !window) return { phase: "closed", sessionStartMs: -Infinity };
+  return { phase: "open", sessionStartMs: local - dayMs + window[0] * 60_000 - SHANGHAI_OFFSET_MS };
+}
+
+export function quoteStatus(quote: StoredQuote, nowMs: number): QuoteStatus {
+  const session = sessionAt(nowMs);
+  if (session.phase === "closed") return "closed";
+  // 口径未知或延时线路不冒充当前价。
+  if (quote.feedMode !== "current" || quote.asOfMs === null) return "stale";
+  const age = nowMs - quote.asOfMs;
+  if (age < 0 || age > FRESH_WINDOW_MS || quote.asOfMs < session.sessionStartMs) return "stale";
+  return "fresh";
+}
+
+export interface QuoteView extends StoredQuote {
+  status: QuoteStatus;
+}
+
+export interface StockQuoteView extends Stock {
+  quote: QuoteView | null;
+  lastError: FetchIssueKind | null;
+}
+
+export interface RefreshSummary {
+  atMs: number;
+  sourceId: string;
+  okCount: number;
+  failedCount: number;
+  results: { stockId: string; error: FetchIssueKind | null }[];
+}
+
+// 成功才覆盖：无有效价、时间倒退、缺项都只返回失败类别，旧报价与名称保持不变。
+function applyOutcome(store: QuoteStore, stock: Stock, outcome: QuoteOutcome | undefined, previous: StoredQuote | undefined): FetchIssueKind | null {
+  if (!outcome) return "bad-payload";
+  if (!outcome.ok) {
+    if (outcome.error.kind === "unsupported" && stock.status !== "invalid") store.updateStock({ ...stock, status: "invalid" });
+    return outcome.error.kind;
+  }
+  const { stock: remote, quote } = outcome.value;
+  const lastAsOf = previous?.asOfMs ?? null;
+  if (quote.last === null || (lastAsOf !== null && (quote.asOfMs === null || quote.asOfMs < lastAsOf))) return "bad-payload";
+  store.saveQuote({ ...quote, stockId: stock.id });
+  if (stock.status !== "active" || !stock.name) {
+    store.updateStock({ ...stock, name: stock.name ?? remote.name, status: stock.status === "invalid" ? "invalid" : "active" });
+  }
+  return null;
+}
+
+export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSource; now?: () => number }) {
+  const { store, source, now = Date.now } = options;
+  // 失败类别只反映最近一轮，不落盘：重启后旧的失败没有解释价值。
+  const lastError = new Map<string, FetchIssueKind>();
+
+  return {
+    state(): StockQuoteView[] {
+      const quotes = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
+      const at = now();
+      return store.listStocks().map((stock) => {
+        const stored = quotes.get(stock.id);
+        return {
+          ...stock,
+          quote: stored ? { ...stored, status: quoteStatus(stored, at) } : null,
+          lastError: lastError.get(stock.id) ?? null,
+        };
+      });
+    },
+    async refresh(): Promise<RefreshSummary> {
+      const stocks = store.listStocks();
+      const summary: RefreshSummary = { atMs: now(), sourceId: source.sourceId, okCount: 0, failedCount: 0, results: [] };
+      if (stocks.length === 0) return summary;
+
+      let outcomes: ReadonlyMap<string, QuoteOutcome>;
+      try {
+        outcomes = await source.fetchQuotes(stocks.map((stock) => stock.id), AbortSignal.timeout(ROUND_TIMEOUT_MS));
+      } catch {
+        // 适配器整体抛错按整轮失败处理，不覆盖任何旧值。
+        outcomes = new Map();
+      }
+
+      const previous = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
+      for (const stock of stocks) {
+        const error = applyOutcome(store, stock, outcomes.get(stock.id), previous.get(stock.id));
+        if (error) {
+          lastError.set(stock.id, error);
+          summary.failedCount += 1;
+        } else {
+          lastError.delete(stock.id);
+          summary.okCount += 1;
+        }
+        summary.results.push({ stockId: stock.id, error });
+      }
+      return summary;
+    },
+  };
+}
