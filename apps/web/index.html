@@ -52,7 +52,7 @@
         const s = state.scheduler;
         const labels = { continuous: '交易中自动刷新', lunch: '午休暂停', closed: '收市暂停', 'non-trading-day': '休市暂停', 'calendar-uncovered': '日历未覆盖，仅可手动刷新' };
         const next = s.nextOpenAt === null ? '' : ` · ${new Date(s.nextOpenAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })} 恢复`;
-        document.querySelector('#auto-refresh').textContent = `${labels[s.reason]}${next}`;
+        document.querySelector('#auto-refresh').textContent = `${labels[s.reason]}${s.reason === 'calendar-uncovered' ? ` ${s.date}` : ''}${next}`;
       }
       const stocks = new Map(state.stocks.map((stock) => [stock.id, stock]));
       groups.replaceChildren();

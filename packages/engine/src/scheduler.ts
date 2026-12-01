@@ -51,7 +51,7 @@ export function createScheduler(clock: Clock, calendar: MarketCalendar, run: () 
     stop() { active = false; cancelAuto?.(); },
     status() {
       const session = calendar.sessionAt(clock.nowMs());
-      return { autoRefresh: !active || session.phase === "unknown" ? "off" : session.phase === "open" ? "running" : "paused", reason: session.reason, nextOpenAt: session.nextOpenMs ?? null, backoffMs };
+      return { autoRefresh: !active || session.phase === "unknown" ? "off" : session.phase === "open" ? "running" : "paused", reason: session.reason, date: session.date, nextOpenAt: session.nextOpenMs ?? null, backoffMs };
     },
   };
 }
