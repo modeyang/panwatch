@@ -8,6 +8,12 @@
     <p id="auto-refresh" role="status"></p>
     <p><button id="refresh-quotes" type="button">刷新行情</button> <span id="refresh-summary" role="status" aria-live="polite"></span></p>
     <ul id="groups"></ul>
+    <section id="history" aria-labelledby="history-title" hidden>
+      <h2 id="history-title">日 K</h2>
+      <p id="history-status" role="status" aria-live="polite"></p>
+      <canvas id="history-chart" width="720" height="220" aria-hidden="true"></canvas>
+      <table tabindex="0"><caption>已收盘未复权日 K，价格单位：元；成交量供应商单位未确证，留空</caption><thead><tr><th scope="col">日期</th><th scope="col">开</th><th scope="col">收</th><th scope="col">高</th><th scope="col">低</th><th scope="col">量</th></tr></thead><tbody id="history-rows"></tbody></table>
+    </section>
     <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
   </main>
   <script type="module">
@@ -32,6 +38,47 @@
       return parts.filter(Boolean).join(' · ');
     }
     const groups = document.querySelector('#groups');
+    let historyRequest = 0;
+    async function showHistory(stock) {
+      const request = ++historyRequest;
+      const section = document.querySelector('#history');
+      const message = document.querySelector('#history-status');
+      const canvas = document.querySelector('#history-chart');
+      const rows = document.querySelector('#history-rows');
+      section.hidden = false;
+      document.querySelector('#history-title').textContent = `${stock.code} ${stock.name || ''} 日 K`;
+      message.textContent = '加载中…';
+      rows.replaceChildren();
+      canvas.hidden = true;
+      try {
+        const response = await fetch(`/api/stocks/${encodeURIComponent(stock.id)}/bars?days=120`);
+        if (!response.ok) throw new Error('日 K 服务不可用');
+        const data = await response.json();
+        if (request !== historyRequest) return;
+        message.textContent = data.unavailable && !data.bars.length ? '无缓存、供应商不可用' : data.missing ? `数据缺口：${data.missing.from} 至 ${data.missing.to}` : '已显示缓存与最新已收盘日 K';
+        for (const bar of data.bars) {
+          const row = document.createElement('tr');
+          for (const value of [bar.tradeDate, ...[bar.open, bar.close, bar.high, bar.low].map((price) => (price / 10000).toFixed(2)), bar.volumeShares ?? '无数据']) {
+            const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
+          }
+          rows.append(row);
+        }
+        if (data.bars.length) {
+          canvas.hidden = false;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          const values = data.bars.map((bar) => bar.close);
+          const min = Math.min(...values), max = Math.max(...values);
+          ctx.beginPath();
+          values.forEach((value, index) => {
+            const x = 10 + index * (canvas.width - 20) / Math.max(values.length - 1, 1);
+            const y = canvas.height - 10 - (value - min) * (canvas.height - 20) / Math.max(max - min, 1);
+            if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        }
+      } catch (error) { if (request === historyRequest) message.textContent = error.message; }
+    }
     async function change(path, method, payload) {
       const response = await fetch(path, {
         method,
@@ -93,6 +140,11 @@
           if (stock.status === 'pending') stockItem.append('（待验证）');
           if (stock.status === 'invalid') stockItem.append('（供应商不支持）');
           stockItem.append(` — ${quoteText(stock)}`);
+          const showBars = document.createElement('button');
+          showBars.type = 'button';
+          showBars.textContent = '查看日 K';
+          showBars.addEventListener('click', () => showHistory(stock));
+          stockItem.append(' ', showBars);
           const removeStock = document.createElement('button');
           removeStock.type = 'button';
           removeStock.textContent = '移除';

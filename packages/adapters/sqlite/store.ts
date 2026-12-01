@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_GROUP_ID, type FeedMode, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
-import type { GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
+import type { BarStore, GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
 
-export function openGroupStore(path: string): GroupStore & QuoteStore & { close(): void } {
+export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore & { close(): void } {
   const db = new DatabaseSync(path);
   try {
     db.exec(`
@@ -27,6 +27,17 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & { close(
         position INTEGER NOT NULL,
         PRIMARY KEY (group_id, stock_id),
         UNIQUE (group_id, position)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS bars (
+        stock_id TEXT NOT NULL, trade_date TEXT NOT NULL, adjustment TEXT NOT NULL,
+        open INTEGER NOT NULL, high INTEGER NOT NULL, low INTEGER NOT NULL, close INTEGER NOT NULL,
+        volume_shares INTEGER, source_id TEXT NOT NULL, fetched_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (stock_id, trade_date, adjustment, source_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS bar_coverage (
+        stock_id TEXT NOT NULL, source_id TEXT NOT NULL, adjustment TEXT NOT NULL,
+        from_date TEXT NOT NULL, to_date TEXT NOT NULL,
+        PRIMARY KEY (stock_id, source_id, adjustment, from_date, to_date)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS latest_quotes (
         stock_id TEXT PRIMARY KEY REFERENCES stocks(id) ON DELETE CASCADE,
@@ -124,6 +135,23 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & { close(
     },
     updateStock(stock) {
       return db.prepare("UPDATE stocks SET name = ?, status = ? WHERE id = ?").run(stock.name, stock.status, stock.id).changes > 0;
+    },
+    readBars(query, sourceId) {
+      const bars = db.prepare("SELECT * FROM bars WHERE stock_id = ? AND source_id = ? AND adjustment = 'none' AND trade_date BETWEEN ? AND ? ORDER BY trade_date").all(query.stockId, sourceId, query.from, query.to).map((row: Record<string, unknown>) => ({
+        stockId: String(row.stock_id), period: "1d" as const, tradeDate: String(row.trade_date), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close),
+        volumeShares: row.volume_shares === null ? null : Number(row.volume_shares), adjustment: "none" as const, sourceId: String(row.source_id), fetchedAtMs: Number(row.fetched_at_ms),
+      }));
+      const coverage = db.prepare("SELECT from_date, to_date FROM bar_coverage WHERE stock_id = ? AND source_id = ? AND adjustment = 'none' AND to_date >= ? AND from_date <= ? ORDER BY from_date").all(query.stockId, sourceId, query.from, query.to).map((row: Record<string, unknown>) => ({ from: String(row.from_date), to: String(row.to_date) }));
+      return { bars, coverage };
+    },
+    writeBars(bars, coverage) {
+      db.exec("BEGIN");
+      try {
+        const insert = db.prepare("INSERT OR REPLACE INTO bars (stock_id, trade_date, adjustment, open, high, low, close, volume_shares, source_id, fetched_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        for (const bar of bars) insert.run(bar.stockId, bar.tradeDate, bar.adjustment, bar.open, bar.high, bar.low, bar.close, bar.volumeShares, bar.sourceId, bar.fetchedAtMs);
+        if (coverage) db.prepare("INSERT OR IGNORE INTO bar_coverage (stock_id, source_id, adjustment, from_date, to_date) VALUES (?, ?, 'none', ?, ?)").run(coverage.stockId, coverage.sourceId, coverage.from, coverage.to);
+        db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
     },
     close() { db.close(); },
   };

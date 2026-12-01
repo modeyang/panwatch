@@ -15,3 +15,9 @@
 | `ulist-empty.json` | 成功 envelope 但 `data: null`（同一份原始样本里记录的 83 字节空结果） |
 | `ulist-bad-fields.json` | `f2` 为 null、`f2` 为非数字字符串、`f3` 与 `f124` 缺失 |
 | `ulist-rc-nonzero.json` | HTTP 200 但业务码 `rc != 0` |
+
+## 日 K
+
+`kline-synthetic.json` 和 `kline-invalid.json` 都是离线夹具，不是临时联网抓取。响应 envelope 与 K 线字段顺序依据 `docs/design/contracts/A-行情接口契约.md`；`kline-synthetic.json` 中 2026-07-07 的单行数据摘自 `docs/design/contracts/samples/eastmoney_kline.json` 的 `retry4_shape.first_kline`，其余日期和数值为合成测试值。合成样例含空成交量字段，用于验证 `volumeShares` 不补零。
+
+东财样例未能确证成交量原始单位，适配器不把供应商值映射为股数；日 K 的 `volumeShares` 当前一律为 `null`。

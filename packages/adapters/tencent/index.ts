@@ -1,9 +1,13 @@
-import type { FeedMode, FetchIssue, QuoteOutcome, Stock, StockExchange } from "../../engine/src/domain.ts";
-import type { QuoteSource } from "../../engine/src/ports.ts";
+import type { Bar, FeedMode, FetchIssue, QuoteOutcome, Result, Stock, StockExchange } from "../../engine/src/domain.ts";
+import type { BarQuery, BarSource, QuoteSource } from "../../engine/src/ports.ts";
 
 const DEFAULT_BASE_URL = "https://qt.gtimg.cn/q=";
 // 备源最小实现：字段口径按 #1 实测（0 起编号 1 名称、2 代码、3 价格、30 时间、32 涨跌幅百分数）。
 const BATCH_SIZE = 20;
+const KLINE_BASE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
+const DAY_MS = 86_400_000;
+const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
+const KLINE_MAX_COUNT = 2_000;
 
 export interface TencentQuoteOptions {
   baseUrl?: string;
@@ -28,6 +32,105 @@ function asOfMsOf(value: string | undefined): number | null {
   if (!parts) return null;
   const [, year, month, day, hour, minute, second] = parts;
   return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour) - 8, Number(minute), Number(second));
+}
+
+export interface TencentBarOptions {
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  requestTimeoutMs?: number;
+  now?: () => number;
+  maxCount?: number;
+}
+
+function validTradeDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+// 腾讯 day 行是 [date, open, close, high, low, volume]；volume 实测为“手”。
+// 同一响应 qt 字段 38560/5679880937 反推每股均价约 1473 元：按股仅 0.57 亿元，
+// 按手×100 则为 56.8 亿元，故×100 折成股；缺失或非正保持 null。
+function volumeSharesOf(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (text === "") return null;
+  const volume = Number(text);
+  if (!Number.isFinite(volume)) return undefined;
+  if (volume <= 0) return null;
+  const shares = Math.round(volume * 100);
+  return Number.isSafeInteger(shares) ? shares : undefined;
+}
+
+export function createTencentBarSource(options: TencentBarOptions = {}): BarSource {
+  const sourceId = "tencent";
+  const baseUrl = options.baseUrl ?? KLINE_BASE_URL;
+  const doFetch = options.fetch ?? fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? 8_000;
+  const now = options.now ?? Date.now;
+  const maxCount = options.maxCount ?? KLINE_MAX_COUNT;
+
+  return {
+    sourceId,
+    // 接口没有起始日参数，只能从最新往回取 count 根：按“起始日到今天”的自然日数估算。
+    async fetchDailyBars(query: BarQuery, signal: AbortSignal): Promise<Result<{ bars: readonly Bar[]; coveredFrom: string; coveredThrough: string }, FetchIssue>> {
+      if (!/^(SSE|SZSE):\d{6}$/.test(query.stockId) || !validTradeDate(query.from) || !validTradeDate(query.to) || query.from > query.to) {
+        return { ok: false, error: { kind: "unsupported" } };
+      }
+      const code = `${query.stockId.startsWith("SSE:") ? "sh" : "sz"}${query.stockId.slice(4)}`;
+      const fetchedAtMs = now();
+      const today = new Date(fetchedAtMs + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
+      const span = Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / DAY_MS) + 1;
+      const count = Math.min(maxCount, Math.max(1, span + 2));
+      // 末尾空档 = 不复权；带 qfq 的前复权字段不在这里使用。
+      const url = `${baseUrl}?param=${code},day,,,${count},`;
+
+      let response: Response;
+      try {
+        response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
+      } catch (error) {
+        const timedOut = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+        return { ok: false, error: { kind: timedOut ? "timeout" : "unavailable" } };
+      }
+      if (response.status !== 200) return { ok: false, error: { kind: response.status === 429 ? "rate-limited" : "unavailable" } };
+      let payload: unknown;
+      try { payload = await response.json(); } catch { return { ok: false, error: { kind: "bad-payload" } }; }
+      if (!payload || typeof payload !== "object" || !("code" in payload) || payload.code !== 0) return { ok: false, error: { kind: "unavailable" } };
+      const data = "data" in payload && payload.data && typeof payload.data === "object" ? payload.data as Record<string, unknown> : null;
+      const node = data?.[code];
+      const rows = node && typeof node === "object" && "day" in node ? (node as { day?: unknown }).day : null;
+      if (!Array.isArray(rows) || rows.length === 0) return { ok: false, error: { kind: "bad-payload" } };
+
+      const bars: Bar[] = [];
+      const issues: FetchIssue[] = [];
+      for (const row of rows) {
+        if (!Array.isArray(row) || row.length < 6 || typeof row[0] !== "string" || !validTradeDate(row[0])) {
+          issues.push({ kind: "bad-payload" });
+          continue;
+        }
+        if (row[0] < query.from || row[0] > query.to) continue;
+        const prices = row.slice(1, 5).map((value) => typeof value === "string" && value.trim() !== "" ? Number(value) * 10_000 : Number.NaN);
+        if (prices.some((value) => !Number.isFinite(value) || !Number.isSafeInteger(Math.round(value)))) {
+          issues.push({ kind: "bad-payload" });
+          continue;
+        }
+        const [open, close, high, low] = prices.map(Math.round);
+        if (low > Math.min(open, close) || high < Math.max(open, close)) {
+          issues.push({ kind: "bad-payload" });
+          continue;
+        }
+        const volumeShares = volumeSharesOf(row[5]);
+        if (volumeShares === undefined) {
+          issues.push({ kind: "bad-payload" });
+          continue;
+        }
+        bars.push({ stockId: query.stockId, period: "1d", tradeDate: row[0], open, high, low, close, volumeShares, adjustment: "none", sourceId, fetchedAtMs });
+      }
+      if (bars.length === 0) return { ok: false, error: { kind: "bad-payload" } };
+      return { ok: true, value: { bars, coveredFrom: query.from, coveredThrough: query.to, ...(issues.length ? { issues } : {}) } };
+    },
+  };
 }
 
 export function createTencentQuoteSource(options: TencentQuoteOptions = {}): QuoteSource {
