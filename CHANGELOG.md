@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 完成 [#3](https://github.com/modeyang/panwatch/issues/3)：分组新建、改名、删除页面与同源接口；默认组不可删除，最多 10 组。
+- 验证：`npm test` 8 项通过、`npm run typecheck` 通过；浏览器实测页面操作与超限提示，真实进程实测接口、跨站拒绝和重启后 SQLite 持久化。
+- 限制：标的及分组归属的持久化尚未实现；使用假存储验证删除分组不改变其他组的归属。
+- 文件：`apps/local-server/src/http.ts`、`apps/local-server/src/http.test.ts`、`apps/web/index.html`、`packages/adapters/sqlite/store.ts`、`packages/engine/src/index.ts`、`packages/engine/src/ports.ts`、`packages/engine/src/groups.test.ts`、`CHANGELOG.md`。
+
 - 完成 #2：单机回环服务、SQLite 默认分组与持久化、创建分组、Host/Origin 检查及默认组删除保护；页面通过同源接口展示分组。
 - 验证：`npm test` 4 项通过、`npm run typecheck` 通过；实测启动、健康检查、创建与重启、默认组删除拒绝及错误 Host/跨站 POST 拒绝。
 - 限制：本阶段不实现报价、日 K 和提醒；Node.js 24，SQLite 路径可通过 `PANWATCH_DB` 指定。
