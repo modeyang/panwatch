@@ -73,7 +73,7 @@ packages/adapters ──▶ engine/ports + engine/domain
 ```ts
 type Result<T, E> = { ok: true, value: T } | { ok: false, error: E }
 type FetchIssue = {
-  kind: 'timeout' | 'rate-limited' | 'unavailable' | 'invalid' | 'unsupported'
+  kind: 'timeout' | 'rate-limited' | 'unavailable' | 'bad-payload' | 'unsupported'
   retryAfterMs?: number
 }
 type QuoteOutcome = Result<{ stock: Stock, quote: Quote }, FetchIssue>
@@ -115,12 +115,12 @@ interface Monitor {
 }
 ```
 
-- `fetchQuotes` 对每个请求标的返回一个结果，缺项视为 `invalid`，额外结果丢弃。同一轮可同时包含成功和失败。已识别但停牌或缺行情的标的可返回 `Stock` 与空价 `Quote`，UI 显示无报价，提醒不评估。`fetchDailyBars` 仅为可以确认覆盖的区间返回成功，确认为停牌、上市前或休市的空区间可以缓存。截断、缺页或无法判定覆盖时返回错误。两种网络调用接受取消，单轮通用超时由引擎设置，限流与供应商批次大小由对应适配器落实。
+- `fetchQuotes` 对每个请求标的返回一个结果，缺项视为 `bad-payload`，额外结果丢弃。同一轮可同时包含成功和失败。已识别但停牌或缺行情的标的可返回 `Stock` 与空价 `Quote`，UI 显示无报价，提醒不评估。`fetchDailyBars` 仅为可以确认覆盖的区间返回成功，确认为停牌、上市前或休市的空区间可以缓存。截断、缺页或无法判定覆盖时返回错误。两种网络调用接受取消，单轮通用超时由引擎设置，限流与供应商批次大小由对应适配器落实。
 - `PersistedState` 含标的、分组、规则、最新报价和最近最多 100 条事件。`WriteSet` 含这些表的显式新增、更新、删除及历史批次，`commit` 原子完成或抛存储错误。`BarCache` 含 `bars` 与已覆盖区间。每个成功历史请求将数据与覆盖一起写入。SQLite 不可用时启动失败并提示，运行中失败时保留上次已提交快照并将状态标为降级。
 - `MonitorCommand` 带明确的 `op` 和必要字段，覆盖 `addStock(groupId, stockId)`、`removeStock(groupId, stockId)`、`saveGroup(id?, name)`、`deleteGroup(id)`、`saveRule(rule)`、`deleteRule(id)`。自选可先以市场和代码保存为待验证，首个有效标的结果补名称。`CommandError` 为 `invalid | not-found | conflict | storage`。配置命令、规则状态变更和报价提交由单引擎同步串行执行，网络期间仍可编辑，返回后按当前自选和规则评估。
 - `MonitorView` 含 `revision`、分组与标的、逐股报价含新鲜度、`session`、`refreshStatus`、规则、最近 100 条事件。`BarView` 含日线、覆盖区间和 `status: complete | partial | unavailable`。`subscribe` 注册时同步给当前状态，后续在提交或状态变化后推送，返回取消函数；侦听者异常与引擎评估隔离。`stop` 取消定时和在途网络，等待其退出后由 `main` 关闭数据库。`start` 幂等。
 - `evaluateAlerts(rules, quote, previous, session): { nextStates, events }` 为纯计算。`RuleEvaluator(prev: Quote, next: Quote, rule: AlertRule): number | undefined` 通过 `kind` 注册，越界时返回用于比较的当前指标值，否则返回空。绝对涨跌幅规则据此可在事件中记录实际用于比较的绝对值。越界判定、连续性检查和事件提交各有单一归属。
-- 同源 HTTP 为 `GET /api/state`、`POST /api/commands`、`POST /api/refresh`、`GET /api/bars?stockId&from&to`。业务错误映射为 400/404/409/503，报价或历史的部分失败由响应中的业务状态表达。`GET /api/state` 每 5 秒读取引擎快照，无远程行情请求。初版传全量状态，限制为 50 只标的和 100 条最近事件。UI 自行负责显示格式，阈值解析与校验由服务端统一确认。
+- 同源 HTTP 为 `GET /api/state`、`POST /api/commands`、`POST /api/quotes/refresh`、`GET /api/bars?stockId&from&to`。业务错误映射为 400/404/409/503，报价或历史的部分失败由响应中的业务状态表达。`GET /api/state` 每 5 秒读取引擎快照，无远程行情请求。初版传全量状态，限制为 50 只标的和 100 条最近事件。UI 自行负责显示格式，阈值解析与校验由服务端统一确认。
 
 ## 刷新与提醒数据流
 
