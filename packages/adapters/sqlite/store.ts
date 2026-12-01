@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { DEFAULT_GROUP_ID, type FeedMode, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
-import type { BarStore, GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
+import { DEFAULT_GROUP_ID, type AlertEvent, type AlertRule, type FeedMode, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
+import type { AlertStore, BarStore, GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
 
 const BAR_RETENTION_DAYS = 730;
 const MAX_BARS = 30_000;
@@ -11,7 +11,7 @@ function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore & { close(): void } {
+export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore & AlertStore & { transaction<T>(work: () => T): T; close(): void } {
   const db = new DatabaseSync(path);
   try {
     db.exec(`
@@ -47,6 +47,23 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
         from_date TEXT NOT NULL, to_date TEXT NOT NULL,
         PRIMARY KEY (stock_id, source_id, adjustment, from_date, to_date)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS alert_rules (
+        id TEXT PRIMARY KEY, version INTEGER NOT NULL, stock_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('price', 'changeBps')),
+        direction TEXT NOT NULL CHECK (direction IN ('up', 'down')),
+        threshold INTEGER NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS alert_baselines (
+        rule_id TEXT PRIMARY KEY, version INTEGER NOT NULL, value INTEGER NOT NULL, as_of_ms INTEGER NOT NULL,
+        source_id TEXT NOT NULL, session_start_ms INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS alert_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, rule_version INTEGER NOT NULL,
+        stock_id TEXT NOT NULL, kind TEXT NOT NULL, quote_at_ms INTEGER NOT NULL,
+        observed_value INTEGER NOT NULL, threshold INTEGER NOT NULL, direction TEXT NOT NULL,
+        source_id TEXT NOT NULL, created_at_ms INTEGER NOT NULL,
+        UNIQUE (rule_id, rule_version, source_id, quote_at_ms)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS latest_quotes (
         stock_id TEXT PRIMARY KEY REFERENCES stocks(id) ON DELETE CASCADE,
         last INTEGER,
@@ -56,6 +73,7 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
         source_id TEXT NOT NULL,
         feed_mode TEXT NOT NULL CHECK (feed_mode IN ('current', 'delayed', 'unknown'))
       ) STRICT;
+      DELETE FROM alert_baselines;
     `);
   } catch (error) {
     db.close();
@@ -81,6 +99,8 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
       db.exec("BEGIN");
       try {
         const deleted = db.prepare("DELETE FROM watch_groups WHERE id = ?").run(id).changes > 0;
+        db.prepare("DELETE FROM alert_baselines WHERE rule_id IN (SELECT id FROM alert_rules WHERE stock_id NOT IN (SELECT stock_id FROM watch_group_items))").run();
+        db.prepare("UPDATE alert_rules SET enabled = 0, version = version + 1 WHERE enabled = 1 AND stock_id NOT IN (SELECT stock_id FROM watch_group_items)").run();
         db.prepare("DELETE FROM stocks WHERE id NOT IN (SELECT stock_id FROM watch_group_items)").run();
         db.exec("COMMIT");
         return deleted;
@@ -112,6 +132,8 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
       try {
         const removed = db.prepare("DELETE FROM watch_group_items WHERE group_id = ? AND stock_id = ?").run(groupId, stockId).changes > 0;
         if (removed) {
+          db.prepare("DELETE FROM alert_baselines WHERE rule_id IN (SELECT id FROM alert_rules WHERE stock_id = ?) AND NOT EXISTS (SELECT 1 FROM watch_group_items WHERE stock_id = ?)").run(stockId, stockId);
+          db.prepare("UPDATE alert_rules SET enabled = 0, version = version + 1 WHERE stock_id = ? AND enabled = 1 AND NOT EXISTS (SELECT 1 FROM watch_group_items WHERE stock_id = ?)").run(stockId, stockId);
           db.prepare("DELETE FROM stocks WHERE id = ? AND NOT EXISTS (SELECT 1 FROM watch_group_items WHERE stock_id = ?)").run(stockId, stockId);
           const rows = db.prepare("SELECT stock_id FROM watch_group_items WHERE group_id = ? ORDER BY position").all(groupId);
           const updatePosition = db.prepare("UPDATE watch_group_items SET position = ? WHERE group_id = ? AND stock_id = ?");
@@ -123,6 +145,47 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
         db.exec("ROLLBACK");
         throw error;
       }
+    },
+    listRules(): AlertRule[] {
+      return db.prepare("SELECT * FROM alert_rules ORDER BY rowid").all().map((row: Record<string, unknown>) => ({ id: String(row.id), version: Number(row.version), stockId: String(row.stock_id), kind: row.kind as AlertRule["kind"], direction: row.direction as AlertRule["direction"], threshold: Number(row.threshold), enabled: row.enabled === 1 }));
+    },
+    createRule(input) {
+      const rule = { ...input, id: randomUUID(), version: 1 };
+      db.prepare("INSERT INTO alert_rules VALUES (?, ?, ?, ?, ?, ?, ?)").run(rule.id, rule.version, rule.stockId, rule.kind, rule.direction, rule.threshold, Number(rule.enabled));
+      return rule;
+    },
+    updateRule(rule) {
+      db.prepare("UPDATE alert_rules SET version = ?, kind = ?, direction = ?, threshold = ?, enabled = ? WHERE id = ?").run(rule.version, rule.kind, rule.direction, rule.threshold, Number(rule.enabled), rule.id);
+    },
+    deleteRule(id) { return db.prepare("DELETE FROM alert_rules WHERE id = ?").run(id).changes > 0; },
+    listAlertEvents(limit): AlertEvent[] {
+      return db.prepare("SELECT * FROM alert_events ORDER BY created_at_ms DESC, id DESC LIMIT ?").all(limit).map((row: Record<string, unknown>) => ({ id: Number(row.id), ruleId: String(row.rule_id), ruleVersion: Number(row.rule_version), stockId: String(row.stock_id), kind: row.kind as AlertRule["kind"], quoteAtMs: Number(row.quote_at_ms), observedValue: Number(row.observed_value), threshold: Number(row.threshold), direction: row.direction as AlertRule["direction"], sourceId: String(row.source_id), createdAtMs: Number(row.created_at_ms) }));
+    },
+    listAlertBaselines() {
+      return db.prepare("SELECT * FROM alert_baselines").all().map((row: Record<string, unknown>) => ({ ruleId: String(row.rule_id), version: Number(row.version), value: Number(row.value), asOfMs: Number(row.as_of_ms), sourceId: String(row.source_id), sessionStartMs: Number(row.session_start_ms) }));
+    },
+    clearAlertBaselines() { db.prepare("DELETE FROM alert_baselines").run(); },
+    saveAlertEvaluation(events, baselines, nowMs) {
+      db.exec("SAVEPOINT alert_evaluation");
+      try {
+        const insert = db.prepare("INSERT OR IGNORE INTO alert_events (rule_id, rule_version, stock_id, kind, quote_at_ms, observed_value, threshold, direction, source_id, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        for (const event of events) insert.run(event.ruleId, event.ruleVersion, event.stockId, event.kind, event.quoteAtMs, event.observedValue, event.threshold, event.direction, event.sourceId, event.createdAtMs);
+        db.prepare("DELETE FROM alert_baselines").run();
+        const baselineInsert = db.prepare("INSERT INTO alert_baselines VALUES (?, ?, ?, ?, ?, ?)");
+        for (const baseline of baselines) baselineInsert.run(baseline.ruleId, baseline.version, baseline.value, baseline.asOfMs, baseline.sourceId, baseline.sessionStartMs);
+        if (events.length) this.pruneAlertEvents(nowMs);
+        db.exec("RELEASE alert_evaluation");
+      } catch (error) { db.exec("ROLLBACK TO alert_evaluation; RELEASE alert_evaluation"); throw error; }
+    },
+    pruneAlertEvents(nowMs) {
+      const expired = db.prepare("DELETE FROM alert_events WHERE created_at_ms < ?").run(nowMs - 90 * DAY_MS).changes;
+      const excess = db.prepare("DELETE FROM alert_events WHERE id IN (SELECT id FROM alert_events ORDER BY created_at_ms DESC, id DESC LIMIT -1 OFFSET 10000)").run().changes;
+      return Number(expired) + Number(excess);
+    },
+    transaction(work) {
+      db.exec("BEGIN");
+      try { const result = work(); db.exec("COMMIT"); return result; }
+      catch (error) { db.exec("ROLLBACK"); throw error; }
     },
     listQuotes(): StoredQuote[] {
       return db.prepare("SELECT stock_id, last, change_bps, as_of_ms, received_at_ms, source_id, feed_mode FROM latest_quotes").all().map((row: Record<string, unknown>) => ({

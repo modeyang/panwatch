@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 完成 [#9](https://github.com/modeyang/panwatch/issues/9)：价格和涨跌幅上穿/下穿规则、进程内调度评估、不可变事件历史及 90 天/10,000 条裁剪；最后归属移除时事务内禁用规则并清理基线。
+- 验证：`npm run typecheck` 与 `npm test`；夹具驱动本地 HTTP 和调度测试验证无页面时事件入库，覆盖重启、事务回滚、保留裁剪和边界穿越。
+- 限制：默认行情源的时效口径未确证，按既有规则暂停提醒；夹具测试不代表真实盘中行情已验证。
+- 文件：`CHANGELOG.md`、`apps/local-server/src/{http.ts,main.ts,alerts-http.test.ts}`、`apps/web/index.html`、`packages/adapters/sqlite/store.ts`、`packages/engine/src/{domain.ts,ports.ts,quotes.ts,alerts.ts,alerts.test.ts}`。
+
 - 完成 [#8](https://github.com/modeyang/panwatch/issues/8)：日 K 保留最近 730 天、全库最多 30,000 根；裁剪与覆盖收缩同事务，来源隔离并在页面显示。
 - 验证：`npm run typecheck` 通过，`npm test` 61 项通过；30,001→30,000 根，重复裁剪 0 根；真实腾讯源 600519 首次 80 根、第二次无新请求；合成容量数据库 3,616,768 字节、WAL 6,320,112 字节。
 - 限制：满额时最旧被补抓的 Bar 可能再次被裁掉，缺口继续显示；容量结果仅为单次合成样本。

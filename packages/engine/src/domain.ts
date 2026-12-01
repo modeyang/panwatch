@@ -39,6 +39,39 @@ export interface Quote {
   feedMode: FeedMode;
 }
 
+export interface AlertRule {
+  id: string;
+  version: number;
+  stockId: string;
+  kind: "price" | "changeBps";
+  direction: "up" | "down";
+  threshold: number;
+  enabled: boolean;
+}
+
+export interface AlertBaseline {
+  ruleId: string;
+  version: number;
+  value: number;
+  asOfMs: number;
+  sourceId: string;
+  sessionStartMs: number;
+}
+
+export interface AlertEvent {
+  id: number;
+  ruleId: string;
+  ruleVersion: number;
+  stockId: string;
+  kind: AlertRule["kind"];
+  quoteAtMs: number;
+  observedValue: number;
+  threshold: number;
+  direction: AlertRule["direction"];
+  sourceId: string;
+  createdAtMs: number;
+}
+
 export interface Bar {
   stockId: string;
   period: "1d";

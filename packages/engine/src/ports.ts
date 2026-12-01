@@ -1,4 +1,17 @@
-import type { Bar, DateRange, FetchIssue, Quote, QuoteOutcome, Result, Stock, WatchGroup } from "./domain.ts";
+import type { AlertBaseline, AlertEvent, AlertRule, Bar, DateRange, FetchIssue, Quote, QuoteOutcome, Result, Stock, WatchGroup } from "./domain.ts";
+
+export interface AlertStore {
+  listStocks(): Stock[];
+  listRules(): AlertRule[];
+  createRule(input: Omit<AlertRule, "id" | "version">): AlertRule;
+  updateRule(rule: AlertRule): void;
+  deleteRule(id: string): boolean;
+  listAlertEvents(limit: number): AlertEvent[];
+  listAlertBaselines(): AlertBaseline[];
+  saveAlertEvaluation(events: readonly Omit<AlertEvent, "id">[], baselines: readonly AlertBaseline[], nowMs: number): void;
+  clearAlertBaselines(): void;
+  pruneAlertEvents(nowMs: number): number;
+}
 
 export interface GroupStore {
   listGroups(): WatchGroup[];

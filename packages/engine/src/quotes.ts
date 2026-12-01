@@ -60,6 +60,7 @@ function applyOutcome(store: QuoteStore, stock: Stock, outcome: QuoteOutcome | u
   const { stock: remote, quote } = outcome.value;
   const lastAsOf = previous?.asOfMs ?? null;
   if (quote.last === null || (lastAsOf !== null && (quote.asOfMs === null || quote.asOfMs < lastAsOf))) return "bad-payload";
+  if (lastAsOf !== null && quote.asOfMs === lastAsOf && previous?.sourceId === quote.sourceId) return null;
   store.saveQuote({ ...quote, stockId: stock.id });
   if (stock.status !== "active" || !stock.name) {
     store.updateStock({ ...stock, name: stock.name ?? remote.name, status: stock.status === "invalid" ? "invalid" : "active" });
@@ -67,8 +68,8 @@ function applyOutcome(store: QuoteStore, stock: Stock, outcome: QuoteOutcome | u
   return null;
 }
 
-export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSource; now?: () => number; calendar?: MarketCalendar }) {
-  const { store, source, now = Date.now, calendar } = options;
+export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSource; now?: () => number; calendar?: MarketCalendar; commitRound?: (work: () => void) => void; evaluate?: (quotes: StoredQuote[], failed: string[]) => void; clearBaselines?: () => void }) {
+  const { store, source, now = Date.now, calendar, commitRound = (work) => work(), evaluate, clearBaselines } = options;
   // 失败类别只反映最近一轮，不落盘：重启后旧的失败没有解释价值。
   const lastError = new Map<string, FetchIssueKind>();
 
@@ -103,18 +104,25 @@ export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSou
           summary.retryAfterMs = Math.max(summary.retryAfterMs ?? 0, outcome.error.retryAfterMs);
         }
       }
-      const previous = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
-      for (const stock of stocks) {
-        const error = applyOutcome(store, stock, outcomes.get(stock.id), previous.get(stock.id));
-        if (error) {
-          lastError.set(stock.id, error);
-          summary.failedCount += 1;
-        } else {
-          lastError.delete(stock.id);
-          summary.okCount += 1;
-        }
-        summary.results.push({ stockId: stock.id, error });
-      }
+      try {
+        commitRound(() => {
+          const previous = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
+          const watched = new Set(store.listStocks().map((stock) => stock.id));
+          for (const stock of stocks) {
+            if (!watched.has(stock.id)) continue;
+            const error = applyOutcome(store, stock, outcomes.get(stock.id), previous.get(stock.id));
+            if (error) {
+              lastError.set(stock.id, error);
+              summary.failedCount += 1;
+            } else {
+              lastError.delete(stock.id);
+              summary.okCount += 1;
+            }
+            summary.results.push({ stockId: stock.id, error });
+          }
+          evaluate?.(store.listQuotes(), summary.results.filter((item) => item.error).map((item) => item.stockId));
+        });
+      } catch (error) { clearBaselines?.(); throw error; }
       return summary;
     },
   };
