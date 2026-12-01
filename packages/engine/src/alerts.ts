@@ -44,12 +44,12 @@ export function createAlertEngine(store: AlertStore, calendar: MarketCalendar, n
         const key = rule.id;
         const quote = current.get(rule.stockId);
         const value = rule.kind === "price" ? quote?.last : quote?.changeBps;
-        if (failedStockIds.includes(rule.stockId) || !quote || value == null || quote.asOfMs === null || session.sessionStartMs === undefined || quoteStatus(quote, at, calendar) !== "fresh") { next.delete(key); continue; }
+        if (failedStockIds.includes(rule.stockId) || !quote || value == null || quote.asOfMs === null || session.phase !== "open" || session.sessionStartMs === undefined || quote.asOfMs < session.sessionStartMs || quote.asOfMs > at || (quote.feedMode === "current" && quoteStatus(quote, at, calendar) !== "fresh")) { next.delete(key); continue; }
         const saved = next.get(key);
         const prev = saved?.version === rule.version ? saved : undefined;
         if (prev && prev.sourceId === quote.sourceId && prev.sessionStartMs === session.sessionStartMs && quote.asOfMs <= prev.asOfMs) continue;
         if (prev && prev.sourceId === quote.sourceId && prev.sessionStartMs === session.sessionStartMs && (rule.direction === "up" ? prev.value < rule.threshold && value >= rule.threshold : prev.value > rule.threshold && value <= rule.threshold)) {
-          events.push({ ruleId: rule.id, ruleVersion: rule.version, stockId: rule.stockId, kind: rule.kind, quoteAtMs: quote.asOfMs, observedValue: value, threshold: rule.threshold, direction: rule.direction, sourceId: quote.sourceId, createdAtMs: at });
+          events.push({ ruleId: rule.id, ruleVersion: rule.version, stockId: rule.stockId, kind: rule.kind, quoteAtMs: quote.asOfMs, observedValue: value, threshold: rule.threshold, direction: rule.direction, sourceId: quote.sourceId, feedMode: quote.feedMode, createdAtMs: at });
         }
         next.set(key, { ruleId: key, value, asOfMs: quote.asOfMs, sourceId: quote.sourceId, sessionStartMs: session.sessionStartMs, version: rule.version });
       }

@@ -62,6 +62,7 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
         stock_id TEXT NOT NULL, kind TEXT NOT NULL, quote_at_ms INTEGER NOT NULL,
         observed_value INTEGER NOT NULL, threshold INTEGER NOT NULL, direction TEXT NOT NULL,
         source_id TEXT NOT NULL, created_at_ms INTEGER NOT NULL,
+        feed_mode TEXT NOT NULL DEFAULT 'unknown' CHECK (feed_mode IN ('current', 'delayed', 'unknown')),
         UNIQUE (rule_id, rule_version, source_id, quote_at_ms)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS latest_quotes (
@@ -75,6 +76,9 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
       ) STRICT;
       DELETE FROM alert_baselines;
     `);
+    if (!db.prepare("PRAGMA table_info(alert_events)").all().some((column: Record<string, unknown>) => column.name === "feed_mode")) {
+      db.exec("ALTER TABLE alert_events ADD COLUMN feed_mode TEXT NOT NULL DEFAULT 'unknown' CHECK (feed_mode IN ('current', 'delayed', 'unknown'))");
+    }
   } catch (error) {
     db.close();
     throw error;
@@ -159,7 +163,7 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
     },
     deleteRule(id) { return db.prepare("DELETE FROM alert_rules WHERE id = ?").run(id).changes > 0; },
     listAlertEvents(limit): AlertEvent[] {
-      return db.prepare("SELECT * FROM alert_events ORDER BY created_at_ms DESC, id DESC LIMIT ?").all(limit).map((row: Record<string, unknown>) => ({ id: Number(row.id), ruleId: String(row.rule_id), ruleVersion: Number(row.rule_version), stockId: String(row.stock_id), kind: row.kind as AlertRule["kind"], quoteAtMs: Number(row.quote_at_ms), observedValue: Number(row.observed_value), threshold: Number(row.threshold), direction: row.direction as AlertRule["direction"], sourceId: String(row.source_id), createdAtMs: Number(row.created_at_ms) }));
+      return db.prepare("SELECT * FROM alert_events ORDER BY created_at_ms DESC, id DESC LIMIT ?").all(limit).map((row: Record<string, unknown>) => ({ id: Number(row.id), ruleId: String(row.rule_id), ruleVersion: Number(row.rule_version), stockId: String(row.stock_id), kind: row.kind as AlertRule["kind"], quoteAtMs: Number(row.quote_at_ms), observedValue: Number(row.observed_value), threshold: Number(row.threshold), direction: row.direction as AlertRule["direction"], sourceId: String(row.source_id), feedMode: row.feed_mode as FeedMode, createdAtMs: Number(row.created_at_ms) }));
     },
     listAlertBaselines() {
       return db.prepare("SELECT * FROM alert_baselines").all().map((row: Record<string, unknown>) => ({ ruleId: String(row.rule_id), version: Number(row.version), value: Number(row.value), asOfMs: Number(row.as_of_ms), sourceId: String(row.source_id), sessionStartMs: Number(row.session_start_ms) }));
@@ -168,8 +172,8 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
     saveAlertEvaluation(events, baselines, nowMs) {
       db.exec("SAVEPOINT alert_evaluation");
       try {
-        const insert = db.prepare("INSERT OR IGNORE INTO alert_events (rule_id, rule_version, stock_id, kind, quote_at_ms, observed_value, threshold, direction, source_id, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        for (const event of events) insert.run(event.ruleId, event.ruleVersion, event.stockId, event.kind, event.quoteAtMs, event.observedValue, event.threshold, event.direction, event.sourceId, event.createdAtMs);
+        const insert = db.prepare("INSERT OR IGNORE INTO alert_events (rule_id, rule_version, stock_id, kind, quote_at_ms, observed_value, threshold, direction, source_id, created_at_ms, feed_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        for (const event of events) insert.run(event.ruleId, event.ruleVersion, event.stockId, event.kind, event.quoteAtMs, event.observedValue, event.threshold, event.direction, event.sourceId, event.createdAtMs, event.feedMode);
         db.prepare("DELETE FROM alert_baselines").run();
         const baselineInsert = db.prepare("INSERT INTO alert_baselines VALUES (?, ?, ?, ?, ?, ?)");
         for (const baseline of baselines) baselineInsert.run(baseline.ruleId, baseline.version, baseline.value, baseline.asOfMs, baseline.sourceId, baseline.sessionStartMs);

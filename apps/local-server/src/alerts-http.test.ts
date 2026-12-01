@@ -20,7 +20,7 @@ test("HTTP 规则操作和无页面时调度评估后读取历史", async () => 
   const clock = { nowMs: () => now, after(delay: number, run: () => void) { const task = { at: now + delay, run, cancelled: false }; tasks.push(task); return () => { task.cancelled = true; }; } };
   let price = 99_900;
   const alerts = createAlertEngine(store, calendar, () => now);
-  const quotes = createQuoteEngine({ store, calendar, now: () => now, commitRound: (work) => store.transaction(work), evaluate: alerts.evaluate, clearBaselines: alerts.clearBaselines, source: { sourceId: "fake", async fetchQuotes() { const stock = store.listStocks()[0]; return new Map([[stock.id, { ok: true as const, value: { stock, quote: { stockId: stock.id, last: price, changeBps: -30, asOfMs: now, receivedAtMs: now, sourceId: "fake", feedMode: "current" as const } } }]]); } } });
+  const quotes = createQuoteEngine({ store, calendar, now: () => now, commitRound: (work) => store.transaction(work), evaluate: alerts.evaluate, clearBaselines: alerts.clearBaselines, source: { sourceId: "fake", async fetchQuotes() { const stock = store.listStocks()[0]; return new Map([[stock.id, { ok: true as const, value: { stock, quote: { stockId: stock.id, last: price, changeBps: -30, asOfMs: now, receivedAtMs: now, sourceId: "fake", feedMode: "unknown" as const } } }]]); } } });
   const scheduler = createScheduler(clock, calendar, () => quotes.refresh());
   const server = createHttpServer(groups, quotes, scheduler, undefined, alerts);
   try {
@@ -39,8 +39,9 @@ test("HTTP 规则操作和无页面时调度评估后读取历史", async () => 
     assert.equal(alerts.listEvents().length, 0);
     price = 100_000; now += 20_000;
     tasks.shift()!.run(); await new Promise<void>((resolve) => setImmediate(resolve));
-    const events = await (await fetch(base + "/api/alerts/events?limit=100")).json() as { ruleId: string }[];
+    const events = await (await fetch(base + "/api/alerts/events?limit=100")).json() as { ruleId: string; feedMode: string; quoteAtMs: number }[];
     assert.equal(events.length, 1); assert.equal(events[0].ruleId, id);
+    assert.equal(events[0].feedMode, "unknown"); assert.equal(events[0].quoteAtMs, now);
     assert.equal((await write(`/api/alerts/rules/${id}`, "DELETE")).status, 204);
     const after = await (await fetch(base + "/api/alerts/events")).json() as unknown[];
     assert.equal(after.length, 1);

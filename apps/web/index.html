@@ -16,6 +16,7 @@
     </section>
     <section aria-labelledby="alerts-title">
       <h2 id="alerts-title">阈值提醒</h2>
+      <p>提醒基于供应商报价，可能延时或口径未知；请查看事件的行情时间及口径。</p>
       <form id="add-alert">
         <label>标的 <select name="stockId" required></select></label>
         <label>指标 <select name="kind"><option value="price">价格（元）</option><option value="changeBps">涨跌幅（%）</option></select></label>
@@ -24,7 +25,7 @@
         <button>添加规则</button>
       </form>
       <ul id="alert-rules"></ul>
-      <table><caption>最近 100 条提醒事件</caption><thead><tr><th>时间</th><th>标的</th><th>规则</th><th>观测值</th><th>阈值</th><th>方向</th><th>来源</th></tr></thead><tbody id="alert-events"></tbody></table>
+      <table><caption>最近 100 条提醒事件</caption><thead><tr><th>时间</th><th>标的</th><th>规则</th><th>观测值</th><th>阈值</th><th>方向</th><th>来源</th><th>口径</th></tr></thead><tbody id="alert-events"></tbody></table>
     </section>
     <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
   </main>
@@ -236,7 +237,7 @@
       const events = document.querySelector('#alert-events'); events.replaceChildren();
       for (const event of state.alertEvents || []) {
         const row = document.createElement('tr');
-        for (const value of [new Date(event.quoteAtMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }), event.stockId, `${event.kind === 'price' ? '价格' : '涨跌幅'} ${event.ruleId}`, formatAlertValue(event.kind, event.observedValue), formatAlertValue(event.kind, event.threshold), event.direction === 'up' ? '上穿' : '下穿', event.sourceId]) {
+        for (const value of [new Date(event.quoteAtMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }), event.stockId, `${event.kind === 'price' ? '价格' : '涨跌幅'} ${event.ruleId}`, formatAlertValue(event.kind, event.observedValue), formatAlertValue(event.kind, event.threshold), event.direction === 'up' ? '上穿' : '下穿', event.sourceId, FEED_LABEL[event.feedMode] || '当前口径']) {
           const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
         }
         events.append(row);
