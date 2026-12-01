@@ -156,6 +156,48 @@ test("跨交易段旧报价清除基线，后续报价重新建立基线", () =>
   } finally { store.close(); }
 });
 
+test("午休前后不跨交易段误报，午后重新穿越才触发", () => {
+  const store = openGroupStore(":memory:"); const groups = createGroupEngine(store);
+  groups.addStock("default", "SSE", "600000");
+  let now = start + 1000;
+  const lunchCalendar: MarketCalendar = { ...calendar, sessionAt: (at) => at < start + 2000 ? { date: "2026-12-01", phase: "open", reason: "continuous", sessionStartMs: start } : at < start + 3000 ? { date: "2026-12-01", phase: "closed", reason: "lunch" } : { date: "2026-12-01", phase: "open", reason: "continuous", sessionStartMs: start + 3000 } };
+  const alerts = createAlertEngine(store, lunchCalendar, () => now);
+  const sample = (last: number) => alerts.evaluate([{ stockId: input.stockId, last, changeBps: 0, asOfMs: now, receivedAtMs: now, sourceId: "fake", feedMode: "current" }]);
+  try {
+    assert.ok(alerts.createRule(input).ok);
+    sample(99_900); now = start + 2000; sample(100_000);
+    now = start + 3000; sample(100_000); assert.equal(alerts.listEvents().length, 0);
+    now = start + 4000; sample(99_900); now = start + 5000; sample(100_000);
+    assert.equal(alerts.listEvents().length, 1);
+  } finally { store.close(); }
+});
+
+test("乱序报价不推进基线，后续有效报价仍可穿越", () => {
+  const { store, alerts, sample, setTime } = setup();
+  try {
+    assert.ok(alerts.createRule(input).ok);
+    setTime(start + 2000); sample(99_900);
+    const baseline = store.listAlertBaselines();
+    setTime(start + 3000); sample(100_100, start + 1000);
+    assert.deepEqual(store.listAlertBaselines(), baseline); assert.equal(alerts.listEvents().length, 0);
+    setTime(start + 4000); sample(100_000);
+    assert.equal(alerts.listEvents().length, 1);
+  } finally { store.close(); }
+});
+
+test("时间未知清除基线，下一有效样本建基线后才能触发", () => {
+  const { store, alerts, sample, setTime } = setup();
+  try {
+    assert.ok(alerts.createRule(input).ok);
+    sample(99_900);
+    setTime(start + 2000); sample(100_000, undefined, { asOfMs: null, feedMode: "unknown" });
+    assert.equal(alerts.listEvents().length, 0); assert.equal(store.listAlertBaselines().length, 0);
+    setTime(start + 3000); sample(100_000); assert.equal(alerts.listEvents().length, 0);
+    setTime(start + 4000); sample(99_900);
+    setTime(start + 5000); sample(100_000); assert.equal(alerts.listEvents().length, 1);
+  } finally { store.close(); }
+});
+
 test("旧事件表迁移保留历史并标记口径未知", () => {
   const dir = mkdtempSync(join(tmpdir(), "panwatch-migration-")); const path = join(dir, "db.sqlite");
   const db = new DatabaseSync(path);

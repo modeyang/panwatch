@@ -16,6 +16,7 @@
     </section>
     <section aria-labelledby="alerts-title">
       <h2 id="alerts-title">阈值提醒</h2>
+      <p id="alert-degraded" role="status" aria-live="polite"></p>
       <p>提醒基于供应商报价，可能延时或口径未知；请查看事件的行情时间及口径。</p>
       <form id="add-alert">
         <label>标的 <select name="stockId" required></select></label>
@@ -209,6 +210,7 @@
     const formatAlertValue = (kind, value) => kind === 'price' ? `${(value / 10000).toFixed(4)} 元` : `${(value / 100).toFixed(2)}%`;
     const parseAlertValue = (kind, value) => Math.round(Number(value) * (kind === 'price' ? 10000 : 100));
     function renderAlerts(state) {
+      document.querySelector('#alert-degraded').textContent = state.alertDegraded ? '提醒降级：数据提交失败，恢复后将重新建立基线。' : '';
       const select = alertForm.elements.stockId;
       const selected = select.value;
       select.replaceChildren();

@@ -33,7 +33,7 @@ export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, sche
     if (req.method === "GET" && req.url === "/api/health") return json(res, 200, { ok: true });
     if (req.method === "GET" && req.url === "/api/state") {
       const stocks = quotes ? quotes.state() : engine.listStocks().map((stock) => ({ ...stock, quote: null, lastError: null }));
-      return json(res, 200, { groups: engine.listGroups(), stocks, ...(scheduler ? { scheduler: scheduler.status() } : {}), ...(alerts ? { alertRules: alerts.listRules(), alertEvents: alerts.listEvents() } : {}) });
+      return json(res, 200, { groups: engine.listGroups(), stocks, ...(scheduler ? { scheduler: scheduler.status() } : {}), ...(alerts ? { alertRules: alerts.listRules(), alertEvents: alerts.listEvents(), alertDegraded: quotes?.alertDegraded() ?? false } : {}) });
     }
     if (req.method === "GET" && /^\/api\/alerts\/events(?:\?.*)?$/.test(req.url ?? "")) {
       if (!alerts) return json(res, 503, { error: "alerts-unavailable" });

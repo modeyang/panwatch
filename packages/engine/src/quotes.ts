@@ -72,8 +72,10 @@ export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSou
   const { store, source, now = Date.now, calendar, commitRound = (work) => work(), evaluate, clearBaselines } = options;
   // 失败类别只反映最近一轮，不落盘：重启后旧的失败没有解释价值。
   const lastError = new Map<string, FetchIssueKind>();
+  let alertDegraded = false;
 
   return {
+    alertDegraded: () => alertDegraded,
     state(): StockQuoteView[] {
       const quotes = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
       const at = now();
@@ -120,9 +122,15 @@ export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSou
             }
             summary.results.push({ stockId: stock.id, error });
           }
-          evaluate?.(store.listQuotes(), summary.results.filter((item) => item.error).map((item) => item.stockId));
+          evaluate?.(store.listQuotes(), summary.results.filter((item) => {
+            if (!item.error) return false;
+            const outcome = outcomes.get(item.stockId);
+            const oldAt = previous.get(item.stockId)?.asOfMs;
+            return !(outcome?.ok && outcome.value.quote.last !== null && outcome.value.quote.asOfMs !== null && oldAt != null && outcome.value.quote.asOfMs < oldAt);
+          }).map((item) => item.stockId));
         });
-      } catch (error) { clearBaselines?.(); throw error; }
+        alertDegraded = false;
+      } catch (error) { alertDegraded = true; clearBaselines?.(); throw error; }
       return summary;
     },
   };
