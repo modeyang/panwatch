@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 完成 [#8](https://github.com/modeyang/panwatch/issues/8)：日 K 保留最近 730 天、全库最多 30,000 根；裁剪与覆盖收缩同事务，来源隔离并在页面显示。
+- 验证：`npm run typecheck` 通过，`npm test` 61 项通过；30,001→30,000 根，重复裁剪 0 根；真实腾讯源 600519 首次 80 根、第二次无新请求；合成容量数据库 3,616,768 字节、WAL 6,320,112 字节。
+- 限制：满额时最旧被补抓的 Bar 可能再次被裁掉，缺口继续显示；容量结果仅为单次合成样本。
+- 文件：`CHANGELOG.md`、`apps/local-server/src/bars-http.test.ts`、`apps/web/index.html`、`docs/adr/0002-daily-bar-cache.md`、`packages/adapters/sqlite/{store.ts,prune.test.ts}`、`packages/engine/src/{history.ts,history.test.ts,ports.ts}`、`scripts/bar-capacity.ts`、`tsconfig.json`。
+
 - 完成 [#7](https://github.com/modeyang/panwatch/issues/7)：日 K 首次加载与离线缓存。东财 `klt=101&fqt=0` 未复权日 K 适配器、`bars`/`bar_coverage` SQLite 缓存、按缺口补抓的 history 用例、`GET /api/stocks/{stockId}/bars?days=120` 与可键盘访问的 OHLC 表。
 - 验证：`npm run typecheck` 通过；`npm test` 58 项通过。夹具实测请求：全覆盖 0 次；单缺口 1 次 `2026-11-28..12-01`；双缺口 2 次 `11-24..11-26`、`11-29..12-01`；收盘前 0 次；收盘后 1 次 `12-01..12-01`。
 - 真服务实测（2026-12-01 已收盘）：东财源返回 `bars:0`、`missing:2026-08-04..2026-12-01`、`unavailable:true`（东财 kline 主机 Empty reply）；腾讯源与 auto 均返回 `bars:80`、`coverage:[2026-08-04..2026-12-01]`、`missing:null`、`unavailable:false`，auto 第二次请求命中缓存。
