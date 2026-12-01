@@ -20,6 +20,18 @@ export interface QuoteStore {
   updateStock(stock: Stock): boolean;
 }
 
+export interface Clock {
+  nowMs(): number;
+  after(delayMs: number, task: () => void): () => void;
+}
+
+export interface MarketCalendar {
+  isOpen(date: string): boolean | undefined;
+  nextOpen(from: string): string | undefined;
+  sessionOf(nowMs: number): "pre-open" | "continuous" | "lunch" | "closed" | "non-trading-day" | "calendar-uncovered";
+  sessionAt(nowMs: number): { date: string; phase: "open" | "closed" | "unknown"; reason: "continuous" | "lunch" | "closed" | "non-trading-day" | "calendar-uncovered"; sessionStartMs?: number; nextOpenMs?: number };
+}
+
 export interface QuoteSource {
   readonly sourceId: string;
   fetchQuotes(ids: readonly string[], signal: AbortSignal): Promise<ReadonlyMap<string, QuoteOutcome>>;

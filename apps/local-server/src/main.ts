@@ -4,6 +4,9 @@ import { createEastmoneyQuoteSource } from "../../../packages/adapters/eastmoney
 import { createTencentQuoteSource } from "../../../packages/adapters/tencent/index.ts";
 import { openGroupStore } from "../../../packages/adapters/sqlite/store.ts";
 import { createHttpServer } from "./http.ts";
+import { readFileSync } from "node:fs";
+import { createMarketCalendar } from "../../../packages/adapters/system/calendar.ts";
+import { createScheduler } from "../../../packages/engine/src/scheduler.ts";
 
 const port = Number(process.env.PORT ?? "3000");
 const path = process.env.PANWATCH_DB ?? "panwatch.sqlite";
@@ -18,17 +21,23 @@ try {
     store.close();
     throw error;
   }
-  const server = createHttpServer(engine, createQuoteEngine({ store, source }));
+  const calendar = createMarketCalendar(JSON.parse(readFileSync(new URL("../data/calendar/cn-2026.json", import.meta.url), "utf8")));
+  const clock = { nowMs: Date.now, after(delay: number, task: () => void) { const id = setTimeout(task, delay); return () => clearTimeout(id); } };
+  const quotes = createQuoteEngine({ store, source, calendar });
+  const scheduler = createScheduler(clock, calendar, () => quotes.refresh());
+  const server = createHttpServer(engine, quotes, scheduler);
   server.on("error", (error) => {
+    scheduler.stop();
     console.error(`服务启动失败：${error.message}`);
     store.close();
     process.exitCode = 1;
   });
   server.listen(port, "127.0.0.1", () => {
+    scheduler.start();
     console.log(`panwatch 已启动：http://127.0.0.1:${port}`);
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => server.close(() => store.close()));
+    process.on(signal, () => { scheduler.stop(); server.close(() => store.close()); });
   }
 } catch (error) {
   console.error(`存储启动失败：${error instanceof Error ? error.message : String(error)}`);

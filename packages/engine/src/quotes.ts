@@ -1,5 +1,5 @@
 import type { FetchIssueKind, QuoteOutcome, QuoteStatus, Stock } from "./domain.ts";
-import type { QuoteSource, QuoteStore, StoredQuote } from "./ports.ts";
+import type { MarketCalendar, QuoteSource, QuoteStore, StoredQuote } from "./ports.ts";
 
 // 契约文档：开市且供应商时间与本地时间差在 0–60 秒内才具备 fresh 时间条件。
 export const FRESH_WINDOW_MS = 60_000;
@@ -21,13 +21,14 @@ export function sessionAt(nowMs: number): { phase: "open" | "closed"; sessionSta
   return { phase: "open", sessionStartMs: local - dayMs + window[0] * 60_000 - SHANGHAI_OFFSET_MS };
 }
 
-export function quoteStatus(quote: StoredQuote, nowMs: number): QuoteStatus {
-  const session = sessionAt(nowMs);
+export function quoteStatus(quote: StoredQuote, nowMs: number, calendar?: MarketCalendar): QuoteStatus {
+  const session = calendar ? calendar.sessionAt(nowMs) : sessionAt(nowMs);
   if (session.phase === "closed") return "closed";
+  if (session.phase === "unknown") return "stale";
   // 口径未知或延时线路不冒充当前价。
   if (quote.feedMode !== "current" || quote.asOfMs === null) return "stale";
   const age = nowMs - quote.asOfMs;
-  if (age < 0 || age > FRESH_WINDOW_MS || quote.asOfMs < session.sessionStartMs) return "stale";
+  if (age < 0 || age > FRESH_WINDOW_MS || quote.asOfMs < (session.sessionStartMs ?? Infinity)) return "stale";
   return "fresh";
 }
 
@@ -46,6 +47,7 @@ export interface RefreshSummary {
   okCount: number;
   failedCount: number;
   results: { stockId: string; error: FetchIssueKind | null }[];
+  retryAfterMs?: number;
 }
 
 // 成功才覆盖：无有效价、时间倒退、缺项都只返回失败类别，旧报价与名称保持不变。
@@ -65,8 +67,8 @@ function applyOutcome(store: QuoteStore, stock: Stock, outcome: QuoteOutcome | u
   return null;
 }
 
-export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSource; now?: () => number }) {
-  const { store, source, now = Date.now } = options;
+export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSource; now?: () => number; calendar?: MarketCalendar }) {
+  const { store, source, now = Date.now, calendar } = options;
   // 失败类别只反映最近一轮，不落盘：重启后旧的失败没有解释价值。
   const lastError = new Map<string, FetchIssueKind>();
 
@@ -78,7 +80,7 @@ export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSou
         const stored = quotes.get(stock.id);
         return {
           ...stock,
-          quote: stored ? { ...stored, status: quoteStatus(stored, at) } : null,
+          quote: stored ? { ...stored, status: quoteStatus(stored, at, calendar) } : null,
           lastError: lastError.get(stock.id) ?? null,
         };
       });
@@ -96,6 +98,11 @@ export function createQuoteEngine(options: { store: QuoteStore; source: QuoteSou
         outcomes = new Map();
       }
 
+      for (const outcome of outcomes.values()) {
+        if (!outcome.ok && outcome.error.kind === "rate-limited" && outcome.error.retryAfterMs !== undefined) {
+          summary.retryAfterMs = Math.max(summary.retryAfterMs ?? 0, outcome.error.retryAfterMs);
+        }
+      }
       const previous = new Map(store.listQuotes().map((quote) => [quote.stockId, quote]));
       for (const stock of stocks) {
         const error = applyOutcome(store, stock, outcomes.get(stock.id), previous.get(stock.id));
