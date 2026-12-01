@@ -27,6 +27,49 @@ async function call(port: number, path: string, options: { method?: string; host
   return result;
 }
 
+test("stock routes create, reject duplicates and limits, validate codes and remove associations", async () => {
+  const store = openGroupStore(":memory:");
+  const engine = createGroupEngine(store);
+  const other = engine.createGroup("研究组");
+  if (!other.ok) throw new Error("创建测试分组失败");
+  const server = createHttpServer(engine);
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as { port: number }).port;
+    const origin = `http://127.0.0.1:${port}`;
+    const add = (group: string, code: string, exchange = "SSE", requestOrigin = origin) => call(port, `/api/groups/${group}/stocks`, { method: "POST", origin: requestOrigin, body: { exchange, code } });
+    assert.equal((await add("default", "600519")).status, 201);
+    assert.equal((await add(other.value.id, "600519")).status, 201);
+    const duplicate = await add("default", "600519");
+    assert.deepEqual([duplicate.status, JSON.parse(duplicate.body).error], [409, "duplicate-in-group"]);
+    const crossSite = await add("default", "000001", "SZSE", "https://evil.example");
+    assert.deepEqual([crossSite.status, JSON.parse(crossSite.body).error], [403, "invalid-origin"]);
+    const invalid = await add("default", "12345");
+    assert.deepEqual([invalid.status, JSON.parse(invalid.body).error], [400, "invalid-code"]);
+    const missingGroup = await add("missing", "600000");
+    assert.deepEqual([missingGroup.status, JSON.parse(missingGroup.body).error], [404, "not-group"]);
+    const zero = await add("default", "000001", "SZSE");
+    assert.equal(JSON.parse(zero.body).code, "000001");
+    for (let i = 0; i < 48; i++) assert.equal((await add("default", String(100000 + i))).status, 201);
+    const stateBefore = JSON.parse((await call(port, "/api/state")).body);
+    assert.equal(stateBefore.stocks.length, 50);
+    const limited = await add("default", "700000");
+    assert.deepEqual([limited.status, JSON.parse(limited.body).error], [409, "stock-limit"]);
+    assert.deepEqual(JSON.parse((await call(port, "/api/state")).body), stateBefore);
+    const removed = await call(port, "/api/groups/default/stocks/SSE%3A600519", { method: "DELETE", origin });
+    assert.deepEqual(removed, { status: 204, body: "" });
+    assert.ok(engine.listGroups().find((group) => group.id === other.value.id)?.orderedStockIds.includes("SSE:600519"));
+    const notStock = await call(port, "/api/groups/default/stocks/SSE%3A600519", { method: "DELETE", origin });
+    assert.deepEqual([notStock.status, JSON.parse(notStock.body).error], [404, "not-stock"]);
+    const notGroup = await call(port, "/api/groups/missing/stocks/SSE%3A600519", { method: "DELETE", origin });
+    assert.deepEqual([notGroup.status, JSON.parse(notGroup.body).error], [404, "not-group"]);
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
 test("DELETE group enforces origin and reports default, missing, and successful deletion", async () => {
   const store = openGroupStore(":memory:");
   const engine = createGroupEngine(store);
@@ -104,6 +147,8 @@ test("HTTP and SQLite persist groups, protect default group and reject cross-sit
     assert.equal((await call(port, "/api/health")).status, 200);
     assert.deepEqual(JSON.parse((await call(port, "/api/state")).body).groups, [{ id: "default", name: "默认分组", orderedStockIds: [], isDefault: true }]);
     assert.equal((await call(port, "/api/commands", { method: "POST", origin, body: { op: "saveGroup", name: "研究组" } })).status, 201);
+    assert.equal((await call(port, "/api/groups/default/stocks", { method: "POST", origin, body: { exchange: "SZSE", code: "000001" } })).status, 201);
+    assert.deepEqual(JSON.parse((await call(port, "/api/state")).body).stocks, [{ id: "SZSE:000001", exchange: "SZSE", code: "000001", name: null, status: "pending" }]);
     const forbidden = await call(port, "/api/commands", { method: "POST", origin, body: { op: "deleteGroup", id: "default" } });
     assert.deepEqual([forbidden.status, JSON.parse(forbidden.body).error], [409, "default-group"]);
     const host = await call(port, "/api/state", { host: "evil.example" });
@@ -118,7 +163,10 @@ test("HTTP and SQLite persist groups, protect default group and reject cross-sit
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     port = (server.address() as { port: number }).port;
-    assert.deepEqual(JSON.parse((await call(port, "/api/state")).body).groups.map((group: { name: string }) => group.name), ["默认分组", "研究组"]);
+    const restored = JSON.parse((await call(port, "/api/state")).body);
+    assert.deepEqual(restored.groups.map((group: { name: string }) => group.name), ["默认分组", "研究组"]);
+    assert.deepEqual(restored.groups[0].orderedStockIds, ["SZSE:000001"]);
+    assert.deepEqual(restored.stocks, [{ id: "SZSE:000001", exchange: "SZSE", code: "000001", name: null, status: "pending" }]);
   } finally {
     if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     store.close();
