@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- 完成 [#5](https://github.com/modeyang/panwatch/issues/5)：手动刷新接入东财 push2 批量报价（腾讯 QT 作最小备源，`PANWATCH_QUOTE_SOURCE=tencent` 切换），逐股显示名称、最新价、涨跌幅、行情时间、状态徽标与失败类别；成功才覆盖、失败保留上次有效值，首个有效结果补全名称并把待验证标的转 `active`。
+- 验证：`npm run typecheck` 通过；`npm test` 40 项通过；2026-12-01 16:01（北京时间，收市后）真实刷新 3 只全部成功并标注 `closed`；网络不可达/超时/429/非 JSON 四种演练均保留旧值并给出对应失败类别；重启进程后报价与名称仍在。
+- 口径：价格万分之一元、涨跌幅基点、Unix 毫秒 + `Asia/Shanghai`；东财实时授权未确证，`feedMode` 默认 `unknown`，因此盘中也不标 `fresh`；`fresh` 只要求行情时间落在当前交易段且与本地时间差 0–60 秒内。
+- 限制：无交易日历，节假日按周末口径判 `closed`（#6）；只有手动刷新，没有轮询（#6）；429 的 `retryAfterMs` 只用来停止本轮后续批次，跨轮退避随 #6 调度一起做；腾讯备源未做限速与批次优化。
+- 文件：`packages/engine/src/{domain,ports,quotes,quotes.test}.ts`、`packages/adapters/eastmoney/{index.ts,index.test.ts,fixtures/}`、`packages/adapters/tencent/{index.ts,index.test.ts,fixtures/}`、`packages/adapters/sqlite/{store,store.test}.ts`、`apps/local-server/src/{main,http,quotes-http.test}.ts`、`apps/local-server/src/http.test.ts`、`apps/web/index.html`、`docs/design/{architecture,module-map}.md`、`CHANGELOG.md`。
+
 - 增加最小 CI 门禁：Node.js 24 执行 `npm ci`、类型检查和测试，推送及面向 main 的 PR 自动触发；同分支旧运行自动取消，超时 10 分钟。
 - 文件：`.github/workflows/ci.yml`、`README.md`、`CHANGELOG.md`；本地与 GitHub Actions 验证结果见对应 PR。
 

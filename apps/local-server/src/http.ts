@@ -2,8 +2,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { createGroupEngine } from "../../../packages/engine/src/index.ts";
+import type { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
 
 type GroupEngine = ReturnType<typeof createGroupEngine>;
+type QuoteEngine = ReturnType<typeof createQuoteEngine>;
 const page = readFileSync(fileURLToPath(new URL("../../web/index.html", import.meta.url)));
 
 function json(res: ServerResponse, status: number, value: unknown) {
@@ -11,7 +13,7 @@ function json(res: ServerResponse, status: number, value: unknown) {
   res.end(JSON.stringify(value));
 }
 
-export function createHttpServer(engine: GroupEngine) {
+export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine) {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const address = req.socket.localAddress;
     const port = req.socket.localPort;
@@ -26,7 +28,18 @@ export function createHttpServer(engine: GroupEngine) {
       return res.end(page);
     }
     if (req.method === "GET" && req.url === "/api/health") return json(res, 200, { ok: true });
-    if (req.method === "GET" && req.url === "/api/state") return json(res, 200, { groups: engine.listGroups(), stocks: engine.listStocks() });
+    if (req.method === "GET" && req.url === "/api/state") {
+      const stocks = quotes ? quotes.state() : engine.listStocks().map((stock) => ({ ...stock, quote: null, lastError: null }));
+      return json(res, 200, { groups: engine.listGroups(), stocks });
+    }
+    if (req.method === "POST" && req.url === "/api/quotes/refresh") {
+      if (!quotes) return json(res, 503, { error: "quotes-unavailable" });
+      try {
+        return json(res, 200, await quotes.refresh());
+      } catch {
+        return json(res, 503, { error: "refresh-failed" });
+      }
+    }
     const stockPath = /^(POST)\/api\/groups\/([^/?#]+)\/stocks$/.exec(`${req.method ?? ""}${req.url ?? ""}`);
     const removeStockPath = req.method === "DELETE" && /^\/api\/groups\/([^/?#]+)\/stocks\/([^/?#]+)$/.exec(req.url ?? "");
     if (removeStockPath) {

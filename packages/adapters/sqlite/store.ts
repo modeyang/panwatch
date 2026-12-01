@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { DEFAULT_GROUP_ID, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
-import type { GroupStore } from "../../engine/src/ports.ts";
+import { DEFAULT_GROUP_ID, type FeedMode, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
+import type { GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
 
-export function openGroupStore(path: string): GroupStore & { close(): void } {
+export function openGroupStore(path: string): GroupStore & QuoteStore & { close(): void } {
   const db = new DatabaseSync(path);
   try {
     db.exec(`
@@ -27,6 +27,15 @@ export function openGroupStore(path: string): GroupStore & { close(): void } {
         position INTEGER NOT NULL,
         PRIMARY KEY (group_id, stock_id),
         UNIQUE (group_id, position)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS latest_quotes (
+        stock_id TEXT PRIMARY KEY REFERENCES stocks(id) ON DELETE CASCADE,
+        last INTEGER,
+        change_bps INTEGER,
+        as_of_ms INTEGER,
+        received_at_ms INTEGER NOT NULL,
+        source_id TEXT NOT NULL,
+        feed_mode TEXT NOT NULL CHECK (feed_mode IN ('current', 'delayed', 'unknown'))
       ) STRICT;
     `);
   } catch (error) {
@@ -80,8 +89,7 @@ export function openGroupStore(path: string): GroupStore & { close(): void } {
         throw error;
       }
     },
-    removeStock(groupId, stockId) {
-      db.exec("BEGIN");
+    removeStock(groupId, stockId) {      db.exec("BEGIN");
       try {
         const removed = db.prepare("DELETE FROM watch_group_items WHERE group_id = ? AND stock_id = ?").run(groupId, stockId).changes > 0;
         if (removed) {
@@ -96,6 +104,26 @@ export function openGroupStore(path: string): GroupStore & { close(): void } {
         db.exec("ROLLBACK");
         throw error;
       }
+    },
+    listQuotes(): StoredQuote[] {
+      return db.prepare("SELECT stock_id, last, change_bps, as_of_ms, received_at_ms, source_id, feed_mode FROM latest_quotes").all().map((row: Record<string, unknown>) => ({
+        stockId: String(row.stock_id),
+        last: row.last === null ? null : Number(row.last),
+        changeBps: row.change_bps === null ? null : Number(row.change_bps),
+        asOfMs: row.as_of_ms === null ? null : Number(row.as_of_ms),
+        receivedAtMs: Number(row.received_at_ms),
+        sourceId: String(row.source_id),
+        feedMode: row.feed_mode as FeedMode,
+      }));
+    },
+    saveQuote(quote) {
+      db.prepare(`INSERT INTO latest_quotes (stock_id, last, change_bps, as_of_ms, received_at_ms, source_id, feed_mode) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (stock_id) DO UPDATE SET last = excluded.last, change_bps = excluded.change_bps, as_of_ms = excluded.as_of_ms,
+          received_at_ms = excluded.received_at_ms, source_id = excluded.source_id, feed_mode = excluded.feed_mode`)
+        .run(quote.stockId, quote.last, quote.changeBps, quote.asOfMs, quote.receivedAtMs, quote.sourceId, quote.feedMode);
+    },
+    updateStock(stock) {
+      return db.prepare("UPDATE stocks SET name = ?, status = ? WHERE id = ?").run(stock.name, stock.status, stock.id).changes > 0;
     },
     close() { db.close(); },
   };

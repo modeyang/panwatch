@@ -30,6 +30,8 @@
     │   ├── index.ts                  createMonitor 与公开接口
     │   ├── domain.ts                 领域类型、标识及数值校验
     │   ├── ports.ts                  行情、存储、时钟及日历端口
+    │   ├── quotes.ts                 报价刷新、逐股状态与名称补全
+    │   ├── quotes.test.ts            假端口验证成功覆盖、失败保留与状态判定
     │   ├── monitor.ts                调度、缓存、命令、订阅与提交顺序
     │   ├── monitor.test.ts           假端口验证刷新、降级和提交失败
     │   ├── alerts.ts                 越界评估与规则分发表
@@ -50,7 +52,7 @@
     │   │   ├── clock.ts              系统定时与取消
     │   │   ├── calendar.ts           日历加载和交易时段
     │   │   └── trading-days.json     有来源及覆盖信息的交易日表
-    │   └── tencent/                  备选示例，核验后启用
+    │   └── tencent/                  备源（最小实现，端到端可切换）
     │       ├── index.ts              实现已核验的行情端口
     │       ├── index.test.ts         样本和端口行为测试
     │       └── fixtures/             腾讯行情样本

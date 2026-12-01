@@ -1,0 +1,154 @@
+import type { FeedMode, FetchIssue, Quote, QuoteOutcome, Stock, StockExchange } from "../../engine/src/domain.ts";
+import type { QuoteSource } from "../../engine/src/ports.ts";
+
+const DEFAULT_BASE_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get";
+// 契约文档：扩展按每批 80 个 secids 分片；81 项实测未截断，但上游硬上限未确证，仍按 80 保守分片。
+const BATCH_SIZE = 80;
+// 契约文档：取证请求间隔至少 1.05 秒；429 的 Retry-After 与限流阈值未确证。
+const MIN_INTERVAL_MS = 1_050;
+const FIELDS = "f12,f13,f14,f2,f3,f124";
+
+export interface EastmoneyQuoteOptions {
+  baseUrl?: string;
+  feedMode?: FeedMode;
+  fetch?: typeof fetch;
+  batchSize?: number;
+  minIntervalMs?: number;
+  requestTimeoutMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+function secidOf(id: string): string | null {
+  const [exchange, code] = id.split(":");
+  if ((exchange !== "SSE" && exchange !== "SZSE") || !/^\d{6}$/.test(code ?? "")) return null;
+  return `${exchange === "SSE" ? 1 : 0}.${code}`;
+}
+
+// 万分之一元 / 基点：非数字或超出安全整数一律当缺失，禁止补零。
+function scaled(value: unknown, factor: number): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const result = Math.round(value * factor);
+  return Number.isSafeInteger(result) ? result : null;
+}
+
+function retryAfterMs(value: string | null): number | undefined {
+  const seconds = Number(value);
+  return value && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined;
+}
+
+function issueOfStatus(status: number, header: (name: string) => string | null): FetchIssue {
+  if (status === 429) return { kind: "rate-limited", retryAfterMs: retryAfterMs(header("retry-after")) };
+  return { kind: "unavailable" };
+}
+
+function parseItem(item: Record<string, unknown>, id: string, exchange: StockExchange, receivedAtMs: number, sourceId: string, feedMode: FeedMode): Quote | null {
+  const last = scaled(item.f2, 10_000);
+  if (last === null || last <= 0) return null;
+  const asOfMs = typeof item.f124 === "number" && Number.isFinite(item.f124) && item.f124 > 0 ? item.f124 * 1_000 : null;
+  return { stockId: id, last, changeBps: scaled(item.f3, 100), asOfMs, receivedAtMs, sourceId, feedMode };
+}
+
+export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}): QuoteSource {
+  const sourceId = "eastmoney";
+  const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+  // 延时线路（push2delay）与实时口径未确证的线路都不标 current。
+  const feedMode = options.feedMode ?? (new URL(baseUrl).hostname.includes("push2delay") ? "delayed" : "unknown");
+  const doFetch = options.fetch ?? fetch;
+  const batchSize = options.batchSize ?? BATCH_SIZE;
+  const minIntervalMs = options.minIntervalMs ?? MIN_INTERVAL_MS;
+  const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let lastStartMs = -Infinity;
+  // 同源并发上限 1：批次串行，跨调用也排队，保证最小间隔对所有请求生效。
+  let queue: Promise<unknown> = Promise.resolve();
+
+  async function requestBatch(ids: readonly string[], signal: AbortSignal): Promise<Map<string, QuoteOutcome>> {
+    const results = new Map<string, QuoteOutcome>();
+    const failAll = (issue: FetchIssue) => {
+      for (const id of ids) results.set(id, { ok: false, error: issue });
+      return results;
+    };
+    const url = `${baseUrl}?fltt=2&fields=${FIELDS}&secids=${ids.map(secidOf).join(",")}`;
+    const wait = minIntervalMs - (now() - lastStartMs);
+    if (wait > 0) await sleep(wait);
+    lastStartMs = now();
+    const receivedAtMs = now();
+
+    let status: number;
+    let headers: (name: string) => string | null;
+    let text: string;
+    try {
+      // 供应商不提供单股状态字段：HTTP 200 不等于每只都成功，逐项校验。
+      const response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
+      status = response.status;
+      headers = (name) => response.headers.get(name);
+      text = await response.text();
+    } catch (error) {
+      // 超时/取消与网络不可达分开归类。
+      const aborted = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+      return failAll({ kind: aborted ? "timeout" : "unavailable" });
+    }
+    if (status !== 200) return failAll(issueOfStatus(status, headers));
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      return failAll({ kind: "bad-payload" });
+    }
+    const envelope = payload as { rc?: unknown; data?: { diff?: unknown } | null } | null;
+    if (!envelope || typeof envelope !== "object" || envelope.rc !== 0) return failAll({ kind: "unavailable" });
+    const diff = envelope.data?.diff;
+    if (!Array.isArray(diff)) return failAll({ kind: "bad-payload" });
+
+    const bySecid = new Map<string, Record<string, unknown>>();
+    for (const item of diff) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      if (typeof row.f12 === "string" && /^\d{6}$/.test(row.f12) && (row.f13 === 0 || row.f13 === 1)) bySecid.set(`${row.f13}.${row.f12}`, row);
+    }
+
+    for (const id of ids) {
+      const [exchange, code] = id.split(":") as [StockExchange, string];
+      const row = bySecid.get(secidOf(id) ?? "");
+      const quote = row ? parseItem(row, id, exchange, receivedAtMs, sourceId, feedMode) : null;
+      if (!quote) {
+        results.set(id, { ok: false, error: { kind: "bad-payload" } });
+        continue;
+      }
+      const name = typeof row?.f14 === "string" && row.f14.trim() !== "" ? row.f14.trim() : null;
+      const stock: Stock = { id, exchange, code, name, status: name ? "active" : "pending" };
+      results.set(id, { ok: true, value: { stock, quote } });
+    }
+    return results;
+  }
+
+  return {
+    sourceId,
+    fetchQuotes(ids: readonly string[], signal: AbortSignal): Promise<ReadonlyMap<string, QuoteOutcome>> {
+      const task = queue.then(async () => {
+        const results = new Map<string, QuoteOutcome>();
+        const requested = [...new Set(ids)];
+        let limited = false;
+        for (let index = 0; index < requested.length; index += batchSize) {
+          const batch = requested.slice(index, index + batchSize);
+          for (const id of batch) {
+            // 遇 429 不再继续压后续批次；下一轮何时重试由调用方根据 retryAfterMs 决定（#6）。
+            if (limited) results.set(id, { ok: false, error: { kind: "rate-limited" } });
+            else if (!secidOf(id)) results.set(id, { ok: false, error: { kind: "unsupported" } });
+          }
+          const valid = batch.filter((id) => secidOf(id));
+          if (limited || valid.length === 0) continue;
+          const outcomes = await requestBatch(valid, signal);
+          for (const [id, outcome] of outcomes) results.set(id, outcome);
+          limited = [...outcomes.values()].some((outcome) => !outcome.ok && outcome.error.kind === "rate-limited");
+        }
+        return results;
+      });
+      queue = task.catch(() => undefined);
+      return task;
+    },
+  };
+}

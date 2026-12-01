@@ -5,11 +5,31 @@
   <main>
     <h1>自选分组</h1>
     <p id="status" role="status" aria-live="polite"></p>
+    <p><button id="refresh-quotes" type="button">刷新行情</button> <span id="refresh-summary" role="status" aria-live="polite"></span></p>
     <ul id="groups"></ul>
     <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
   </main>
   <script type="module">
     const status = document.querySelector('#status');
+    const refreshSummary = document.querySelector('#refresh-summary');
+    const STATUS_LABEL = { fresh: '实时', stale: '过期', closed: '收市' };
+    const ERROR_LABEL = { timeout: '超时', 'rate-limited': '限流', unavailable: '不可用', 'bad-payload': '数据非法', unsupported: '不支持' };
+    const FEED_LABEL = { delayed: '延时口径', unknown: '口径未知' };
+    // 价格存万分之一元、涨跌幅存基点；只在显示时换算，空值保持无值。
+    function quoteText(stock) {
+      const quote = stock.quote;
+      const failure = stock.lastError ? `本轮失败：${ERROR_LABEL[stock.lastError]}` : '';
+      if (!quote || quote.last === null) return ['无报价', failure].filter(Boolean).join(' · ');
+      const parts = [
+        `${(quote.last / 10000).toFixed(2)} 元`,
+        quote.changeBps === null ? '无涨跌幅' : `${quote.changeBps >= 0 ? '+' : ''}${(quote.changeBps / 100).toFixed(2)}%`,
+        quote.asOfMs === null ? '时间未知' : new Date(quote.asOfMs).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
+        STATUS_LABEL[quote.status],
+        FEED_LABEL[quote.feedMode] || '',
+        failure,
+      ];
+      return parts.filter(Boolean).join(' · ');
+    }
     const groups = document.querySelector('#groups');
     async function change(path, method, payload) {
       const response = await fetch(path, {
@@ -64,6 +84,8 @@
           const stockItem = document.createElement('li');
           stockItem.append(`${stock.code}${stock.name ? ` ${stock.name}` : ''}`);
           if (stock.status === 'pending') stockItem.append('（待验证）');
+          if (stock.status === 'invalid') stockItem.append('（供应商不支持）');
+          stockItem.append(` — ${quoteText(stock)}`);
           const removeStock = document.createElement('button');
           removeStock.type = 'button';
           removeStock.textContent = '移除';
@@ -110,6 +132,16 @@
         groups.append(item);
       }
     }
+    document.querySelector('#refresh-quotes').addEventListener('click', async () => {
+      refreshSummary.textContent = '刷新中…';
+      try {
+        const response = await fetch('/api/quotes/refresh', { method: 'POST' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error === 'quotes-unavailable' ? '未接入行情源' : '刷新失败');
+        refreshSummary.textContent = `成功 ${result.okCount} 只，失败 ${result.failedCount} 只`;
+        await refresh();
+      } catch (error) { refreshSummary.textContent = error.message; }
+    });
     document.querySelector('#add-group').addEventListener('submit', async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
