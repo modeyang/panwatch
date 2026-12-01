@@ -4,13 +4,25 @@
 <body>
   <main>
     <h1>自选分组</h1>
-    <p id="status" role="status"></p>
+    <p id="status" role="status" aria-live="polite"></p>
     <ul id="groups"></ul>
     <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
   </main>
   <script type="module">
     const status = document.querySelector('#status');
     const groups = document.querySelector('#groups');
+    async function change(path, method, name) {
+      const response = await fetch(path, {
+        method,
+        ...(name === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }),
+      });
+      if (!response.ok) {
+        const { error } = await response.json();
+        throw new Error({ 'group-limit': '最多只能创建 10 个分组', 'invalid-name': '分组名称不能为空或超过 100 字', 'default-group': '默认分组不能删除', 'not-group': '分组不存在' }[error] || '操作失败');
+      }
+      await refresh();
+      status.textContent = '操作成功';
+    }
     async function refresh() {
       const response = await fetch('/api/state');
       if (!response.ok) throw new Error('读取分组失败');
@@ -18,7 +30,33 @@
       groups.replaceChildren();
       for (const group of state.groups) {
         const item = document.createElement('li');
-        item.textContent = `${group.name}（${group.orderedStockIds.length} 只标的）`;
+        const form = document.createElement('form');
+        const label = document.createElement('label');
+        label.textContent = '分组名称 ';
+        const input = document.createElement('input');
+        input.value = group.name;
+        input.required = true;
+        input.maxLength = 100;
+        label.append(input);
+        const save = document.createElement('button');
+        save.textContent = '保存名称';
+        form.append(label, save, `（${group.orderedStockIds.length} 只标的）`);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          try { await change(`/api/groups/${encodeURIComponent(group.id)}`, 'PATCH', input.value); }
+          catch (error) { status.textContent = error.message; }
+        });
+        if (!group.isDefault) {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = '删除';
+          remove.addEventListener('click', async () => {
+            try { await change(`/api/groups/${encodeURIComponent(group.id)}`, 'DELETE'); }
+            catch (error) { status.textContent = error.message; }
+          });
+          form.append(' ', remove);
+        }
+        item.append(form);
         groups.append(item);
       }
     }
@@ -26,11 +64,8 @@
       event.preventDefault();
       const form = event.currentTarget;
       try {
-        const response = await fetch('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'saveGroup', name: new FormData(form).get('name') }) });
-        if (!response.ok) throw new Error('新建分组失败');
+        await change('/api/groups', 'POST', new FormData(form).get('name'));
         form.reset();
-        await refresh();
-        status.textContent = '分组已保存';
       } catch (error) { status.textContent = error.message; }
     });
     refresh().catch(() => { status.textContent = '读取分组失败'; });

@@ -30,6 +30,9 @@ export function openGroupStore(path: string): GroupStore & { close(): void } {
       db.prepare("INSERT INTO watch_groups (id, name) VALUES (?, ?)").run(id, name);
       return { id, name, orderedStockIds: [], isDefault: id === DEFAULT_GROUP_ID };
     },
+    renameGroup(id, name) {
+      return db.prepare("UPDATE watch_groups SET name = ? WHERE id = ?").run(name, id).changes > 0;
+    },
     deleteGroup(id) {
       return db.prepare("DELETE FROM watch_groups WHERE id = ?").run(id).changes > 0;
     },

@@ -55,6 +55,41 @@ test("DELETE group enforces origin and reports default, missing, and successful 
   }
 });
 
+test("group routes create, limit, rename and reject cross-site writes", async () => {
+  const store = openGroupStore(":memory:");
+  const engine = createGroupEngine(store);
+  const server = createHttpServer(engine);
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as { port: number }).port;
+    const origin = `http://127.0.0.1:${port}`;
+    const post = (name: unknown, requestOrigin = origin) => call(port, "/api/groups", { method: "POST", origin: requestOrigin, body: { name } });
+    const patch = (id: string, name: unknown, requestOrigin = origin) => call(port, `/api/groups/${id}`, { method: "PATCH", origin: requestOrigin, body: { name } });
+    const created = await post("  研究组  ");
+    assert.equal(created.status, 201);
+    assert.equal(JSON.parse(created.body).name, "研究组");
+    const id = JSON.parse(created.body).id as string;
+    assert.equal((await patch(id, "改名")).status, 200);
+    assert.equal((await patch("default", "新默认组")).status, 200);
+    for (const response of await Promise.all([post("跨站", "https://evil.example"), patch(id, "跨站", "https://evil.example")])) {
+      assert.deepEqual([response.status, JSON.parse(response.body).error], [403, "invalid-origin"]);
+    }
+    const missing = await patch("missing", "不存在");
+    assert.deepEqual([missing.status, JSON.parse(missing.body).error], [404, "not-group"]);
+    assert.deepEqual([(await post(" ")).status, (await patch(id, " ")).status], [400, 400]);
+    for (let i = 0; i < 8; i++) assert.equal((await post(`组${i}`)).status, 201);
+    const before = engine.listGroups();
+    const limited = await post("超限");
+    assert.deepEqual([limited.status, JSON.parse(limited.body).error], [409, "group-limit"]);
+    assert.deepEqual(engine.listGroups(), before);
+    assert.equal(before.find((group) => group.id === id)?.name, "改名");
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
 test("HTTP and SQLite persist groups, protect default group and reject cross-site requests", async () => {
   const dir = mkdtempSync(join(tmpdir(), "panwatch-test-"));
   const path = join(dir, "test.sqlite");
