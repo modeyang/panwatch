@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 完成 [#21](https://github.com/modeyang/panwatch/issues/21)：延时及未知口径报价可参与同交易段提醒，事件存储并展示口径；旧事件迁移为未知口径，跨交易段旧报价仍清除基线。
+- 验证：`npm run typecheck` 通过，`npm test` 72 项通过，覆盖未知和延时触发、跨交易段、事件去重和旧表迁移；真实盘中供应商时效未验证。
+- 文件：`CHANGELOG.md`、`apps/local-server/src/alerts-http.test.ts`、`apps/web/index.html`、`docs/adr/0001-web-first-ports-and-adapters.md`、`packages/adapters/sqlite/store.ts`、`packages/engine/src/{alerts.ts,alerts.test.ts,domain.ts}`。
+
 - 完成 [#9](https://github.com/modeyang/panwatch/issues/9)：价格和涨跌幅上穿/下穿规则、进程内调度评估、不可变事件历史及 90 天/10,000 条裁剪；最后归属移除时事务内禁用规则并清理基线。
 - 验证：`npm run typecheck` 与 `npm test`；夹具驱动本地 HTTP 和调度测试验证无页面时事件入库，覆盖重启、事务回滚、保留裁剪和边界穿越。
 - 限制：默认行情源的时效口径未确证，按既有规则暂停提醒；夹具测试不代表真实盘中行情已验证。

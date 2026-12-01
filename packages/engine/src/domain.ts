@@ -69,6 +69,7 @@ export interface AlertEvent {
   threshold: number;
   direction: AlertRule["direction"];
   sourceId: string;
+  feedMode: FeedMode;
   createdAtMs: number;
 }
 

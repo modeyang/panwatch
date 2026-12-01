@@ -79,15 +79,15 @@ test("失效行情、来源切换、交易段切换和重启均重新建立基�
     const { alerts, sample, setTime } = fixture;
     const rule = alerts.createRule(input); assert.ok(rule.ok);
     sample(99_900); setTime(start + 2000); sample(100_000, start + 2000, { feedMode: "unknown" });
-    setTime(start + 3000); sample(100_000); assert.equal(alerts.listEvents().length, 0);
+    setTime(start + 3000); sample(100_000); assert.equal(alerts.listEvents().length, 1);
     setTime(start + 4000); sample(99_900, start + 4000, { sourceId: "other" });
-    setTime(start + 5000); sample(100_000, start + 5000, { sourceId: "fake" }); assert.equal(alerts.listEvents().length, 0);
-    setTime(start + 3_600_000); sample(99_900); setTime(start + 3_601_000); sample(100_000); assert.equal(alerts.listEvents().length, 1);
+    setTime(start + 5000); sample(100_000, start + 5000, { sourceId: "fake" }); assert.equal(alerts.listEvents().length, 1);
+    setTime(start + 3_600_000); sample(99_900); setTime(start + 3_601_000); sample(100_000); assert.equal(alerts.listEvents().length, 2);
     fixture.store.close();
     fixture = setup(path);
-    assert.equal(fixture.alerts.listRules().length, 1); assert.equal(fixture.alerts.listEvents().length, 1);
-    fixture.sample(100_000); assert.equal(fixture.alerts.listEvents().length, 1);
-    assert.equal(fixture.alerts.deleteRule(rule.value.id), true); assert.equal(fixture.alerts.listEvents().length, 1);
+    assert.equal(fixture.alerts.listRules().length, 1); assert.equal(fixture.alerts.listEvents().length, 2);
+    fixture.sample(100_000); assert.equal(fixture.alerts.listEvents().length, 2);
+    assert.equal(fixture.alerts.deleteRule(rule.value.id), true); assert.equal(fixture.alerts.listEvents().length, 2);
   } finally { fixture.store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -125,11 +125,53 @@ test("事件写入失败时回滚报价和事件并清理基线", () => {
   } finally { db.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("延时与未知口径参与穿越，事件保留口径并按原唯一键去重", () => {
+  for (const feedMode of ["unknown", "delayed"] as const) {
+    const { store, alerts, sample, setTime } = setup();
+    try {
+      assert.ok(alerts.createRule(input).ok);
+      setTime(start + 120_000); sample(99_900, start + 1000, { feedMode });
+      setTime(start + 121_000); sample(100_000, start + 2000, { feedMode });
+      const [event] = alerts.listEvents();
+      assert.equal(alerts.listEvents().length, 1); assert.equal(event.feedMode, feedMode);
+      const { id: _id, ...proposal } = event;
+      store.saveAlertEvaluation([{ ...proposal, feedMode: "current" }], store.listAlertBaselines(), start + 121_000);
+      assert.equal(alerts.listEvents().length, 1); assert.equal(alerts.listEvents()[0].feedMode, feedMode);
+    } finally { store.close(); }
+  }
+});
+
+test("跨交易段旧报价清除基线，后续报价重新建立基线", () => {
+  const { store, alerts, sample, setTime } = setup();
+  try {
+    assert.ok(alerts.createRule(input).ok);
+    sample(99_900, start + 1000, { feedMode: "delayed" });
+    setTime(start + 3_600_000); sample(100_000, start + 2000, { feedMode: "delayed" });
+    assert.equal(alerts.listEvents().length, 0); assert.equal(store.listAlertBaselines().length, 0);
+    setTime(start + 3_601_000); sample(100_000, undefined, { feedMode: "delayed" });
+    assert.equal(alerts.listEvents().length, 0); assert.equal(store.listAlertBaselines()[0].value, 100_000);
+    setTime(start + 3_602_000); sample(99_900, undefined, { feedMode: "delayed" });
+    setTime(start + 3_603_000); sample(100_000, undefined, { feedMode: "delayed" });
+    assert.equal(alerts.listEvents().length, 1);
+  } finally { store.close(); }
+});
+
+test("旧事件表迁移保留历史并标记口径未知", () => {
+  const dir = mkdtempSync(join(tmpdir(), "panwatch-migration-")); const path = join(dir, "db.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec(`CREATE TABLE alert_events (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, rule_version INTEGER NOT NULL, stock_id TEXT NOT NULL, kind TEXT NOT NULL, quote_at_ms INTEGER NOT NULL, observed_value INTEGER NOT NULL, threshold INTEGER NOT NULL, direction TEXT NOT NULL, source_id TEXT NOT NULL, created_at_ms INTEGER NOT NULL, UNIQUE (rule_id, rule_version, source_id, quote_at_ms)) STRICT;
+    INSERT INTO alert_events (rule_id, rule_version, stock_id, kind, quote_at_ms, observed_value, threshold, direction, source_id, created_at_ms) VALUES ('r', 1, 'SSE:600000', 'price', 1, 100, 100, 'up', 'fake', 1)`);
+  db.close();
+  const store = openGroupStore(path);
+  try { assert.equal(store.listAlertEvents(10)[0].feedMode, "unknown"); }
+  finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("事件按 90 天和一万条裁剪且重复执行幂等", () => {
   const { store } = setup();
   try {
     const now = Date.now();
-    const events = Array.from({ length: 10002 }, (_, i) => ({ ruleId: "r", ruleVersion: 1, stockId: input.stockId, kind: "price" as const, quoteAtMs: i, observedValue: 100_000, threshold: 100_000, direction: "up" as const, sourceId: "fake", createdAtMs: i === 0 ? now - 91 * 86_400_000 : now }));
+    const events = Array.from({ length: 10002 }, (_, i) => ({ ruleId: "r", ruleVersion: 1, stockId: input.stockId, kind: "price" as const, quoteAtMs: i, observedValue: 100_000, threshold: 100_000, direction: "up" as const, sourceId: "fake", feedMode: "current" as const, createdAtMs: i === 0 ? now - 91 * 86_400_000 : now }));
     store.saveAlertEvaluation(events, [], now);
     assert.equal(store.listAlertEvents(20000).length, 10_000);
     assert.equal(store.pruneAlertEvents(now), 0);
