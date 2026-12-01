@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>panwatch 自选</title></head>
+<body>
+  <main>
+    <h1>自选分组</h1>
+    <p id="status" role="status"></p>
+    <ul id="groups"></ul>
+    <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
+  </main>
+  <script type="module">
+    const status = document.querySelector('#status');
+    const groups = document.querySelector('#groups');
+    async function refresh() {
+      const response = await fetch('/api/state');
+      if (!response.ok) throw new Error('读取分组失败');
+      const state = await response.json();
+      groups.replaceChildren();
+      for (const group of state.groups) {
+        const item = document.createElement('li');
+        item.textContent = `${group.name}（${group.orderedStockIds.length} 只标的）`;
+        groups.append(item);
+      }
+    }
+    document.querySelector('#add-group').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      try {
+        const response = await fetch('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'saveGroup', name: new FormData(form).get('name') }) });
+        if (!response.ok) throw new Error('新建分组失败');
+        form.reset();
+        await refresh();
+        status.textContent = '分组已保存';
+      } catch (error) { status.textContent = error.message; }
+    });
+    refresh().catch(() => { status.textContent = '读取分组失败'; });
+  </script>
+</body>
+</html>

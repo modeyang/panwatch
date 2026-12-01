@@ -13,6 +13,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test"
+    "start": "node apps/local-server/src/main.ts",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
   }
 }
