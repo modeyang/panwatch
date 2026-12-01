@@ -2,6 +2,7 @@ import type { Bar, DateRange } from "./domain.ts";
 import type { BarQuery, BarSource, BarStore, MarketCalendar } from "./ports.ts";
 
 export interface BarView {
+  sourceId: string;
   bars: Bar[];
   coverage: DateRange[];
   missing: DateRange | null;
@@ -37,6 +38,7 @@ function mergeCoverage(ranges: readonly DateRange[], next: DateRange): DateRange
 
 export function createHistoryEngine(options: { store: BarStore; source: BarSource; calendar: MarketCalendar; now?: () => number }) {
   const { store, source, calendar, now = Date.now } = options;
+  store.pruneBars(now());
   return {
     async getDailyBars(stockId: string, options: { days?: number } = {}): Promise<BarView> {
       const days = options.days ?? 120;
@@ -48,7 +50,7 @@ export function createHistoryEngine(options: { store: BarStore; source: BarSourc
       if (calendar.isOpen(to) !== true) {
         const from = addDays(session.date, -(days - 1));
         const cached = store.readBars({ stockId, from, to: session.date }, source.sourceId);
-        return { bars: cached.bars.filter((bar) => bar.tradeDate < session.date), coverage: cached.coverage, missing: missingRange(from, session.date, cached.coverage), unavailable: cached.bars.length === 0 };
+        return { sourceId: source.sourceId, bars: cached.bars.filter((bar) => bar.tradeDate < session.date), coverage: cached.coverage, missing: missingRange(from, session.date, cached.coverage), unavailable: cached.bars.length === 0 };
       }
       const from = addDays(to, -(days - 1));
       const barQuery: BarQuery = { stockId, from, to };
@@ -68,9 +70,15 @@ export function createHistoryEngine(options: { store: BarStore; source: BarSourc
           missing = missingRange(from, to, coverage);
           continue;
         }
+        const requestedSource = source.sourceId;
         let result;
         try { result = await source.fetchDailyBars({ ...barQuery, ...range }, AbortSignal.timeout(8_000)); }
         catch { result = { ok: false as const, error: { kind: "unavailable" as const } }; }
+        if (requestedSource !== source.sourceId) {
+          coverage = store.readBars(barQuery, source.sourceId).coverage;
+          missing = missingRange(from, to, coverage);
+          continue;
+        }
         if (!result.ok) { requestFailed = true; break; }
         const validBars = result.value.bars.filter((bar) => bar.stockId === stockId && bar.sourceId === source.sourceId && bar.adjustment === "none" && bar.tradeDate >= range.from && bar.tradeDate <= range.to && bar.low <= Math.min(bar.open, bar.close) && bar.high >= Math.max(bar.open, bar.close));
         const dates = new Set(validBars.map((bar) => bar.tradeDate));
@@ -79,17 +87,21 @@ export function createHistoryEngine(options: { store: BarStore; source: BarSourc
           const open = calendar.isOpen(date);
           if (open === undefined || (open && !dates.has(date))) complete = false;
         }
-        if (validBars.length) store.writeBars(validBars);
         // 停牌/上市前的空区间无法与漏数区分，宁可保留缺口，不把区间冒记为已覆盖。
-        if (!complete) { requestFailed = true; break; }
-        store.writeBars([], { stockId, sourceId: source.sourceId, from: range.from, to: range.to });
+        if (!complete) {
+          if (validBars.length) { store.writeBars(validBars); store.pruneBars(now()); }
+          requestFailed = true;
+          break;
+        }
+        store.writeBars(validBars, { stockId, sourceId: source.sourceId, from: range.from, to: range.to });
+        store.pruneBars(now());
         coverage = mergeCoverage(coverage, range);
         missing = missingRange(from, to, coverage);
       }
       const fresh = store.readBars(barQuery, source.sourceId);
       const closedBars = fresh.bars.filter((bar) => bar.tradeDate >= from && bar.tradeDate <= to && (session.phase !== "open" || bar.tradeDate < session.date));
       const remaining = missingRange(from, to, fresh.coverage);
-      return { bars: closedBars, coverage: fresh.coverage, missing: remaining, unavailable: closedBars.length === 0 && (requestFailed || remaining !== null) };
+      return { sourceId: source.sourceId, bars: closedBars, coverage: fresh.coverage, missing: remaining, unavailable: closedBars.length === 0 && (requestFailed || remaining !== null) };
     },
   };
 }

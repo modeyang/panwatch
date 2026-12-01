@@ -3,6 +3,14 @@ import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_GROUP_ID, type FeedMode, type Stock, type WatchGroup } from "../../engine/src/domain.ts";
 import type { BarStore, GroupStore, QuoteStore, StoredQuote } from "../../engine/src/ports.ts";
 
+const BAR_RETENTION_DAYS = 730;
+const MAX_BARS = 30_000;
+const DAY_MS = 86_400_000;
+
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
 export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore & { close(): void } {
   const db = new DatabaseSync(path);
   try {
@@ -151,6 +159,42 @@ export function openGroupStore(path: string): GroupStore & QuoteStore & BarStore
         for (const bar of bars) insert.run(bar.stockId, bar.tradeDate, bar.adjustment, bar.open, bar.high, bar.low, bar.close, bar.volumeShares, bar.sourceId, bar.fetchedAtMs);
         if (coverage) db.prepare("INSERT OR IGNORE INTO bar_coverage (stock_id, source_id, adjustment, from_date, to_date) VALUES (?, ?, 'none', ?, ?)").run(coverage.stockId, coverage.sourceId, coverage.from, coverage.to);
         db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+    },
+    pruneBars(nowMs) {
+      const today = new Date(nowMs + 8 * 3_600_000).toISOString().slice(0, 10);
+      const cutoff = addDays(today, -(BAR_RETENTION_DAYS - 1));
+      let removed = 0;
+      db.exec("BEGIN");
+      try {
+        removed += Number(db.prepare("DELETE FROM bars WHERE trade_date < ?").run(cutoff).changes);
+        const expiredCoverage = db.prepare("SELECT stock_id, source_id, adjustment, from_date, to_date FROM bar_coverage WHERE from_date < ?").all(cutoff) as Record<string, unknown>[];
+        db.prepare("DELETE FROM bar_coverage WHERE from_date < ?").run(cutoff);
+        const insertCoverage = db.prepare("INSERT OR IGNORE INTO bar_coverage (stock_id, source_id, adjustment, from_date, to_date) VALUES (?, ?, ?, ?, ?)");
+        for (const row of expiredCoverage) {
+          if (String(row.to_date) >= cutoff) insertCoverage.run(String(row.stock_id), String(row.source_id), String(row.adjustment), cutoff, String(row.to_date));
+        }
+
+        const remaining = Number(db.prepare("SELECT COUNT(*) AS count FROM bars").get()?.count ?? 0);
+        if (remaining > MAX_BARS) {
+          const excess = db.prepare("SELECT stock_id, source_id, adjustment, trade_date FROM bars ORDER BY trade_date, stock_id, source_id, adjustment LIMIT ?").all(remaining - MAX_BARS) as Record<string, unknown>[];
+          const deleteBar = db.prepare("DELETE FROM bars WHERE stock_id = ? AND trade_date = ? AND adjustment = ? AND source_id = ?");
+          const findCoverage = db.prepare("SELECT from_date, to_date FROM bar_coverage WHERE stock_id = ? AND source_id = ? AND adjustment = ? AND from_date <= ? AND to_date >= ?");
+          const deleteCoverage = db.prepare("DELETE FROM bar_coverage WHERE stock_id = ? AND source_id = ? AND adjustment = ? AND from_date = ? AND to_date = ?");
+          for (const row of excess) {
+            const stockId = String(row.stock_id), sourceId = String(row.source_id), adjustment = String(row.adjustment), date = String(row.trade_date);
+            removed += Number(deleteBar.run(stockId, date, adjustment, sourceId).changes);
+            const ranges = findCoverage.all(stockId, sourceId, adjustment, date, date) as Record<string, unknown>[];
+            for (const range of ranges) {
+              const from = String(range.from_date), to = String(range.to_date);
+              deleteCoverage.run(stockId, sourceId, adjustment, from, to);
+              if (from < date) insertCoverage.run(stockId, sourceId, adjustment, from, addDays(date, -1));
+              if (to > date) insertCoverage.run(stockId, sourceId, adjustment, addDays(date, 1), to);
+            }
+          }
+        }
+        db.exec("COMMIT");
+        return removed;
       } catch (error) { db.exec("ROLLBACK"); throw error; }
     },
     close() { db.close(); },

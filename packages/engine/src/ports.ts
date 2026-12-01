@@ -46,6 +46,7 @@ export interface BarSource {
 export interface BarStore {
   readBars(query: BarQuery, sourceId: string): { bars: Bar[]; coverage: DateRange[] };
   writeBars(bars: readonly Bar[], coverage?: { stockId: string; sourceId: string; from: string; to: string }): void;
+  pruneBars(nowMs: number): number;
 }
 
 export interface QuoteSource {

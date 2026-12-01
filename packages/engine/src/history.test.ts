@@ -22,6 +22,7 @@ function fakeStore(initial: DateRange[] = []) {
   let coverage = initial.map((range) => ({ ...range }));
   for (const range of initial) for (let date = range.from; date <= range.to; date = addDays(date, 1)) if (openDays.has(date)) rows.set(date, bar(date));
   return {
+    pruneBars() { return 0; },
     readBars(query: BarQuery) {
       return {
         bars: [...rows.values()].filter((value) => value.tradeDate >= query.from && value.tradeDate <= query.to).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate)),

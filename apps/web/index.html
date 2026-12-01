@@ -55,7 +55,7 @@
         if (!response.ok) throw new Error('日 K 服务不可用');
         const data = await response.json();
         if (request !== historyRequest) return;
-        message.textContent = data.unavailable && !data.bars.length ? '无缓存、供应商不可用' : data.missing ? `数据缺口：${data.missing.from} 至 ${data.missing.to}` : '已显示缓存与最新已收盘日 K';
+        message.textContent = `${data.unavailable && !data.bars.length ? '无缓存、供应商不可用' : data.missing ? `数据缺口：${data.missing.from} 至 ${data.missing.to}` : '已显示缓存与最新已收盘日 K'}（来源：${data.sourceId}）`;
         for (const bar of data.bars) {
           const row = document.createElement('tr');
           for (const value of [bar.tradeDate, ...[bar.open, bar.close, bar.high, bar.low].map((price) => (price / 10000).toFixed(2)), bar.volumeShares ?? '无数据']) {
