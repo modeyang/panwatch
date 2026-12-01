@@ -19,9 +19,30 @@ export interface WatchGroup {
   isDefault: boolean;
 }
 
+export type FeedMode = "current" | "delayed" | "unknown";
+export type QuoteStatus = "fresh" | "stale" | "unavailable" | "closed";
+export type FetchIssueKind = "timeout" | "rate-limited" | "unavailable" | "bad-payload" | "unsupported";
+
+export interface FetchIssue {
+  kind: FetchIssueKind;
+  retryAfterMs?: number;
+}
+
+// 价格万分之一元、涨跌幅基点的安全整数；缺值保持 null，禁止补零。
+export interface Quote {
+  stockId: string;
+  last: number | null;
+  changeBps: number | null;
+  asOfMs: number | null;
+  receivedAtMs: number;
+  sourceId: string;
+  feedMode: FeedMode;
+}
+
 export type GroupError = "invalid-name" | "group-limit" | "not-found" | "default-group";
 export type StockError = "not-group" | "not-stock" | "duplicate-in-group" | "stock-limit" | "invalid-code";
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
+export type QuoteOutcome = Result<{ stock: Stock; quote: Quote }, FetchIssue>;
 
 export function isStockExchange(value: unknown): value is StockExchange {
   return value === "SSE" || value === "SZSE";
