@@ -1,0 +1,19 @@
+{
+  "name": "10jqka_chart",
+  "timestamp": "2026-12-01T03:33:42Z",
+  "method": "GET",
+  "url_template": "https://dq.10jqka.com.cn/fuyao/market_analysis_api/chart/v1/get_chart_data",
+  "status": 200,
+  "response_bytes": 60,
+  "content_type": "application/json",
+  "keys": [
+    "status_code",
+    "data",
+    "status_msg"
+  ],
+  "shape": {
+    "status_code": "int",
+    "data": "NoneType",
+    "status_msg": "str"
+  }
+}

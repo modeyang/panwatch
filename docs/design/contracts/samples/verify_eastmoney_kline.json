@@ -1,0 +1,9 @@
+{
+  "sample": "eastmoney_kline",
+  "status": null,
+  "bytes": 45,
+  "content_type": null,
+  "url": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&klt={klt}&fqt={fqt}&end={date}&iscca=1&fields1={f1}&fields2={f2}&ut={ut}&forcect=1&lmt={lmt}",
+  "parse_error": "Expecting value: line 1 column 1 (char 0)",
+  "prefix": "Remote end closed connection without response"
+}

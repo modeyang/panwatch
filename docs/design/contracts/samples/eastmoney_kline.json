@@ -1,0 +1,120 @@
+{
+  "name": "eastmoney_kline",
+  "timestamp": "2026-12-01T03:22:16.764497+00:00",
+  "method": "GET",
+  "url_template": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=1.600000&klt=101&fqt=1&beg=0&end=20500101&lmt=5&fields1=f1%2Cf2%2Cf3%2Cf4%2Cf5%2Cf6&fields2=f51%2Cf52%2Cf53%2Cf54%2Cf55%2Cf56%2Cf57%2Cf58%2Cf59%2Cf60%2Cf61",
+  "status": null,
+  "response_bytes": 45,
+  "content_type": null,
+  "parser": "json",
+  "parse_error": "Expecting value: line 1 column 1 (char 0)",
+  "body_prefix": "Remote end closed connection without response",
+  "retry_status": null,
+  "retry_bytes": 45,
+  "retry_content_type": null,
+  "retry_url": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&klt={klt}&fqt={fqt}&end={date}&iscca=1&fields1={f1}&fields2={f2}&ut={ut}&forcect=1&lmt={lmt}",
+  "retry_shape": {
+    "error": "Expecting value: line 1 column 1 (char 0)",
+    "prefix": "Remote end closed connection without response"
+  },
+  "retry2_status": 200,
+  "retry2_bytes": 180,
+  "retry2_content_type": "application/json; charset=UTF-8",
+  "retry2_url": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&klt={klt}&fqt={fqt}&end={date}&iscca=1&fields1={f1}&fields2={f2}&ut={ut}&forcect=1&lmt={lmt}",
+  "retry2_shape": {
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "data_keys": [
+      "code",
+      "market",
+      "name",
+      "decimal",
+      "dktotal",
+      "preKPrice",
+      "klines"
+    ],
+    "klines": []
+  },
+  "retry3_status": 200,
+  "retry3_bytes": 164,
+  "retry3_content_type": "application/json; charset=UTF-8",
+  "retry3_url": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&klt={klt}&fqt={fqt}&end={date}&iscca=1&fields1={f1}&fields2={f2}&ut={ut}&forcect=1&lmt={lmt}",
+  "retry3_shape": {
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "field_types": {
+      "rc": "int",
+      "rt": "int",
+      "svr": "int",
+      "lt": "int",
+      "full": "int",
+      "dlmkts": "str",
+      "dsc": "str",
+      "data": "dict"
+    },
+    "nested_keys": {
+      "data": [
+        "code",
+        "market",
+        "name",
+        "decimal",
+        "dktotal",
+        "klines"
+      ]
+    },
+    "nested_types": {
+      "code": "str",
+      "market": "int",
+      "name": "str",
+      "decimal": "int",
+      "dktotal": "int",
+      "klines": "list"
+    },
+    "klines": {
+      "length": 0,
+      "first_item": null
+    }
+  },
+  "retry4_status": 200,
+  "retry4_bytes": 6620,
+  "retry4_content_type": "application/json; charset=UTF-8",
+  "retry4_url": "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&klt={klt}&fqt={fqt}&end={date}&iscca=1&fields1={f1}&fields2={f2}&ut={ut}&forcect=1&lmt={lmt}",
+  "retry4_shape": {
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "data_keys": [
+      "code",
+      "market",
+      "name",
+      "decimal",
+      "dktotal",
+      "klines"
+    ],
+    "klines_length": 100,
+    "first_kline": "2026-07-07,8.47,8.47,8.55,8.36,517795,458252574.00,-0.35,0.16"
+  }
+}

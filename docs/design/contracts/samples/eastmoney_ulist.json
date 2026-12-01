@@ -1,0 +1,110 @@
+{
+  "name": "eastmoney_ulist",
+  "timestamp": "2026-12-01T03:22:13.556459+00:00",
+  "method": "GET",
+  "url_template": "https://push2.eastmoney.com/api/qt/ulist/get?fltt=2&fields=f1%2Cf2%2Cf3%2Cf4%2Cf5%2Cf6%2Cf12%2Cf13%2Cf14%2Cf20%2Cf124&secids=1.600000%2C0.000001",
+  "status": 200,
+  "response_bytes": 83,
+  "content_type": "text/plain",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "fields": {
+      "rc": {
+        "type": "number",
+        "magnitude": "100-9999"
+      },
+      "rt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "svr": {
+        "type": "number",
+        "magnitude": ">=10000"
+      },
+      "lt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "full": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "dlmkts": {
+        "type": "string",
+        "chars": 0,
+        "example": ""
+      },
+      "dsc": {
+        "type": "string",
+        "chars": 1,
+        "example": "0"
+      },
+      "data": {
+        "type": "null"
+      }
+    }
+  },
+  "retry_status": 200,
+  "retry_bytes": 401,
+  "retry_content_type": "application/json; charset=UTF-8",
+  "retry_url": "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f1,f2,f3,f4,f5,f6,f12,f13,f14,f20,f124&secids=1.600000,0.000001",
+  "retry_shape": {
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "nested_keys": {
+      "data": [
+        "total",
+        "diff"
+      ]
+    },
+    "sample": {
+      "path": "data.diff",
+      "len": 2,
+      "first_item_keys": [
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f12",
+        "f13",
+        "f14",
+        "f20",
+        "f124"
+      ],
+      "first_item": {
+        "f1": 2,
+        "f2": 10.2,
+        "f3": -0.29,
+        "f4": -0.03,
+        "f5": 423346,
+        "f6": 428807394.0,
+        "f12": "600000",
+        "f13": 1,
+        "f14": "浦发银行",
+        "f20": 339719550660,
+        "f124": 1796095425
+      }
+    }
+  }
+}

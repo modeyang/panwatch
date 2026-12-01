@@ -1,0 +1,9 @@
+{
+  "sample": "eastmoney_trends2",
+  "status": null,
+  "bytes": 45,
+  "content_type": null,
+  "url": "https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid={secid}&fields1={f1}&fields2={f2}&beg={date}&end={date}&iscr=0",
+  "parse_error": "Expecting value: line 1 column 1 (char 0)",
+  "prefix": "Remote end closed connection without response"
+}

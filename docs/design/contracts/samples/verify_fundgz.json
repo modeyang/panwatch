@@ -1,0 +1,9 @@
+{
+  "sample": "fundgz",
+  "status": 200,
+  "bytes": 3924,
+  "content_type": "text/html",
+  "url_template": "https://fundgz.1234567.com.cn/js/{fundcode}.js?rt=<ms>",
+  "wrapper_found": false,
+  "body_prefix": "\n<!doctype html>\n<html>\n<head> \n<meta http-equiv=\"Content-Type\" content=\"text/ht"
+}

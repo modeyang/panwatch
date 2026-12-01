@@ -1,0 +1,65 @@
+{
+  "name": "tencent_fundflow",
+  "timestamp": "2026-12-01T03:22:21.446663+00:00",
+  "method": "GET",
+  "url_template": "https://proxy.finance.qq.com/ifzqgtimg/appstock/fundflow/Fundflow?p=1&l=10&t=getRank&o=1",
+  "status": 200,
+  "response_bytes": 70,
+  "content_type": "text/html; charset=UTF-8",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "code",
+      "data",
+      "msg"
+    ],
+    "fields": {
+      "code": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "data": {
+        "type": "string",
+        "chars": 0,
+        "example": ""
+      },
+      "msg": {
+        "type": "string",
+        "chars": 40,
+        "example": "Can't load c…"
+      }
+    }
+  },
+  "retry_status": 200,
+  "retry_bytes": 3175,
+  "retry_content_type": "text/html; charset=UTF-8",
+  "retry_url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/fundflow/Fundflow/getRank?p=1&l=10&t=zljlr&o=1",
+  "retry_shape": {
+    "keys": [
+      "code",
+      "msg",
+      "data"
+    ],
+    "nested_keys": {
+      "data": [
+        "data",
+        "pages"
+      ]
+    }
+  },
+  "element_values_sample": {
+    "status": 200,
+    "first_item_public_fields": {
+      "code": "sz000823",
+      "name": "超声电子",
+      "zxj": "23.81",
+      "zdf": "8.03",
+      "hsl": "25.05",
+      "lb": "1.70",
+      "zljlr": "97169.36",
+      "zllr": "204320.24",
+      "zllc": "107150.88"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "10jqka_chart_limit_up_minute",
+  "timestamp": "2026-12-01T03:34:11Z",
+  "method": "GET",
+  "url_template": "https://dq.10jqka.com.cn/fuyao/market_analysis_api/chart/v1/get_chart_data?chart_key=limit_up_minute",
+  "status": 200,
+  "response_bytes": 6300,
+  "content_type": "application/json",
+  "keys": [
+    "status_code",
+    "data",
+    "status_msg"
+  ],
+  "types": {
+    "status_code": "int",
+    "data": "dict",
+    "status_msg": "str"
+  },
+  "nested": {
+    "data": [
+      "charts"
+    ]
+  }
+}

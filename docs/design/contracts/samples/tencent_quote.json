@@ -1,0 +1,267 @@
+{
+  "name": "tencent_quote",
+  "timestamp": "2026-12-01T03:22:31.535927+00:00",
+  "method": "GET",
+  "url_template": "https://qt.gtimg.cn/q=sh000001",
+  "status": 200,
+  "response_bytes": 465,
+  "content_type": "text/html; charset=GBK",
+  "parser": "qq",
+  "symbol": "sh000001",
+  "field_count": 88,
+  "first_fields": [
+    {
+      "index": 0,
+      "type": "string",
+      "chars": 1,
+      "sample": "1"
+    },
+    {
+      "index": 1,
+      "type": "string",
+      "chars": 6,
+      "sample": "��ָ֤��"
+    },
+    {
+      "index": 2,
+      "type": "string",
+      "chars": 6,
+      "sample": "000001"
+    },
+    {
+      "index": 3,
+      "type": "string",
+      "chars": 7,
+      "sample": "3654.67"
+    },
+    {
+      "index": 4,
+      "type": "string",
+      "chars": 7,
+      "sample": "3674.49"
+    },
+    {
+      "index": 5,
+      "type": "string",
+      "chars": 7,
+      "sample": "3644.20"
+    },
+    {
+      "index": 6,
+      "type": "string",
+      "chars": 9,
+      "sample": "33256340"
+    },
+    {
+      "index": 7,
+      "type": "string",
+      "chars": 1,
+      "sample": null
+    }
+  ],
+  "retry2_status": 200,
+  "retry2_bytes": 465,
+  "retry2_content_type": "text/html; charset=GBK",
+  "retry2_url": "https://qt.gtimg.cn/q={symbols}",
+  "retry2_shape": {
+    "prefix": "v_sh000001=\"1~上证指数~000001~3654.02~3674.4",
+    "field_count": 88,
+    "fields": {
+      "0": {
+        "type": "string",
+        "chars": 1,
+        "sample": "1"
+      },
+      "1": {
+        "type": "string",
+        "chars": 4,
+        "sample": "上证指数"
+      },
+      "2": {
+        "type": "string",
+        "chars": 6,
+        "sample": "000001"
+      },
+      "3": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3654.02"
+      },
+      "4": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3674.49"
+      },
+      "5": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3644.20"
+      },
+      "6": {
+        "type": "string",
+        "chars": 9,
+        "sample": "335202452"
+      },
+      "7": {
+        "type": "string",
+        "chars": 1,
+        "sample": "0"
+      },
+      "30": {
+        "type": "string",
+        "chars": 14,
+        "sample": "202612011124"
+      },
+      "31": {
+        "type": "string",
+        "chars": 6,
+        "sample": "-20.47"
+      },
+      "32": {
+        "type": "string",
+        "chars": 5,
+        "sample": "-0.56"
+      },
+      "33": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3667.18"
+      },
+      "34": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3640.41"
+      },
+      "35": {
+        "type": "string",
+        "chars": 30,
+        "sample": "3654.02/3352"
+      },
+      "36": {
+        "type": "string",
+        "chars": 9,
+        "sample": "335202452"
+      },
+      "37": {
+        "type": "string",
+        "chars": 8,
+        "sample": "55533926"
+      },
+      "38": {
+        "type": "string",
+        "chars": 4,
+        "sample": "0.69"
+      },
+      "39": {
+        "type": "string",
+        "chars": 5,
+        "sample": "16.68"
+      },
+      "40": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "41": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3667.18"
+      },
+      "42": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3640.41"
+      },
+      "43": {
+        "type": "string",
+        "chars": 4,
+        "sample": "0.73"
+      },
+      "44": {
+        "type": "string",
+        "chars": 9,
+        "sample": "574896.29"
+      },
+      "45": {
+        "type": "string",
+        "chars": 9,
+        "sample": "640806.97"
+      },
+      "46": {
+        "type": "string",
+        "chars": 4,
+        "sample": "0.00"
+      },
+      "47": {
+        "type": "string",
+        "chars": 2,
+        "sample": "-1"
+      },
+      "48": {
+        "type": "string",
+        "chars": 2,
+        "sample": "-1"
+      },
+      "49": {
+        "type": "string",
+        "chars": 4,
+        "sample": "1.30"
+      },
+      "50": {
+        "type": "string",
+        "chars": 1,
+        "sample": "0"
+      },
+      "51": {
+        "type": "string",
+        "chars": 7,
+        "sample": "3654.69"
+      },
+      "52": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "53": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "54": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "55": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "56": {
+        "type": "string",
+        "chars": 0,
+        "sample": ""
+      },
+      "57": {
+        "type": "string",
+        "chars": 13,
+        "sample": "55533926.043"
+      },
+      "58": {
+        "type": "string",
+        "chars": 6,
+        "sample": "0.0000"
+      },
+      "59": {
+        "type": "string",
+        "chars": 1,
+        "sample": "0"
+      },
+      "60": {
+        "type": "string",
+        "chars": 1,
+        "sample": " "
+      }
+    }
+  }
+}

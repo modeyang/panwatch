@@ -1,0 +1,24 @@
+{
+  "count_method": "逐次命令计数；不含已提交产物读取。公开行情 GET/POST。间隔>=1.15s，无登录。",
+  "per_endpoint": {
+    "eastmoney_ulist": 2,
+    "eastmoney_clist": 1,
+    "eastmoney_kline": 7,
+    "eastmoney_trends2": 3,
+    "tencent_bath": 1,
+    "tencent_fundflow": 3,
+    "10jqka_distribution": 3,
+    "10jqka_chart": 2,
+    "fundgz": 5,
+    "fund_position": 3,
+    "fund_archive": 5,
+    "tencent_quote": 3
+  },
+  "total": 38,
+  "limit_status": {
+    "total": "38 <= 60，符合",
+    "eastmoney_kline": "7 > 5，超限2次，已停止继续请求",
+    "others": "均 <= 5"
+  },
+  "why_kline_over": "最初表单缺客户端字段导致远端断开；为了让A接口有真实字段证据，依次补了host、end/iscca/fields、ut/forcect参数，其中成功一次返回100根K线，失败与空结果均留证。"
+}

@@ -1,0 +1,123 @@
+{
+  "name": "fund_position",
+  "timestamp": "2026-12-01T03:22:25.516203+00:00",
+  "method": "GET",
+  "url_template": "https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition?FCODE=510300&deviceid=1&plat=Iphone&appType=ttjj&product=EFund&Version=1",
+  "status": 200,
+  "response_bytes": 234,
+  "content_type": "application/json; charset=utf-8",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "Datas",
+      "ErrCode",
+      "Success",
+      "ErrMsg",
+      "Message",
+      "ErrorCode",
+      "ErrorMessage",
+      "ErrorMsgLst",
+      "TotalCount",
+      "Expansion"
+    ],
+    "fields": {
+      "Datas": {
+        "type": "null"
+      },
+      "ErrCode": {
+        "type": "number",
+        "magnitude": ">=10000"
+      },
+      "Success": {
+        "type": "boolean"
+      },
+      "ErrMsg": {
+        "type": "string",
+        "chars": 11,
+        "example": "网络繁忙，请稍后重试！"
+      },
+      "Message": {
+        "type": "null"
+      },
+      "ErrorCode": {
+        "type": "string",
+        "chars": 8,
+        "example": "numeric-like string"
+      },
+      "ErrorMessage": {
+        "type": "string",
+        "chars": 11,
+        "example": "网络繁忙，请稍后重试！"
+      },
+      "ErrorMsgLst": {
+        "type": "null"
+      },
+      "TotalCount": {
+        "type": "number",
+        "magnitude": "0"
+      },
+      "Expansion": {
+        "type": "null"
+      }
+    }
+  },
+  "retry_status": 200,
+  "retry_bytes": 2367,
+  "retry_content_type": "application/json; charset=utf-8",
+  "retry_url": "https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition?FCODE={fundcode}&deviceid=1&plat=Iphone&appType=ttjj&product=EFund&Version=1",
+  "retry_shape": {
+    "keys": [
+      "Datas",
+      "ErrCode",
+      "Success",
+      "ErrMsg",
+      "Message",
+      "ErrorCode",
+      "ErrorMessage",
+      "ErrorMsgLst",
+      "TotalCount",
+      "Expansion"
+    ],
+    "nested_keys": {
+      "Datas": [
+        "fundStocks",
+        "fundboods",
+        "fundfofs",
+        "ETFCODE",
+        "ETFSHORTNAME"
+      ]
+    },
+    "sample": {
+      "path": "Datas.fundStocks",
+      "len": 10,
+      "first_item_keys": [
+        "GPDM",
+        "GPJC",
+        "JZBL",
+        "TEXCH",
+        "ISINVISBL",
+        "PCTNVCHGTYPE",
+        "PCTNVCHG",
+        "NEWTEXCH",
+        "INDEXCODE",
+        "INDEXNAME"
+      ],
+      "first_item": null
+    }
+  },
+  "element_values_sample": {
+    "status": 200,
+    "first_item_public_fields": {
+      "GPDM": "600519",
+      "GPJC": "贵州茅台",
+      "JZBL": "9.96",
+      "TEXCH": "1",
+      "PCTNVCHGTYPE": "增持",
+      "PCTNVCHG": "0.19",
+      "NEWTEXCH": "1",
+      "INDEXCODE": "029008",
+      "INDEXNAME": "食品饮料"
+    }
+  }
+}

@@ -1,0 +1,138 @@
+{
+  "name": "eastmoney_clist",
+  "timestamp": "2026-12-01T03:22:15.071720+00:00",
+  "method": "GET",
+  "url_template": "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=5&po=1&np=1&fltt=2&invt=2&fid=f20&fs=b%3ABK0475&fields=f1%2Cf2%2Cf3%2Cf12%2Cf13%2Cf14%2Cf20%2Cf124",
+  "status": 200,
+  "response_bytes": 655,
+  "content_type": "application/json; charset=UTF-8",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "fields": {
+      "rc": {
+        "type": "number",
+        "magnitude": "0"
+      },
+      "rt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "svr": {
+        "type": "number",
+        "magnitude": ">=10000"
+      },
+      "lt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "full": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "dlmkts": {
+        "type": "string",
+        "chars": 0,
+        "example": ""
+      },
+      "dsc": {
+        "type": "string",
+        "chars": 1,
+        "example": "0"
+      },
+      "data": {
+        "type": "object",
+        "keys": [
+          "total",
+          "diff"
+        ],
+        "fields": {
+          "total": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "diff": {
+            "type": "array",
+            "length": 5,
+            "item": {
+              "type": "object",
+              "keys": [
+                "f1",
+                "f2",
+                "f3",
+                "f12",
+                "f13",
+                "f14",
+                "f20",
+                "f124"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "sample_array": {
+    "path": "data.diff",
+    "length": 5,
+    "first_item_shape": {
+      "type": "object",
+      "keys": [
+        "f1",
+        "f2",
+        "f3",
+        "f12",
+        "f13",
+        "f14",
+        "f20",
+        "f124"
+      ],
+      "fields": {
+        "f1": {
+          "type": "number",
+          "magnitude": "1-99"
+        },
+        "f2": {
+          "type": "number",
+          "magnitude": "1-99"
+        },
+        "f3": {
+          "type": "number",
+          "magnitude": "0"
+        },
+        "f12": {
+          "type": "string",
+          "chars": 6,
+          "example": "numeric-like string"
+        },
+        "f13": {
+          "type": "number",
+          "magnitude": "1-99"
+        },
+        "f14": {
+          "type": "string",
+          "chars": 4,
+          "example": "工商银行"
+        },
+        "f20": {
+          "type": "number",
+          "magnitude": ">=10000"
+        },
+        "f124": {
+          "type": "number",
+          "magnitude": ">=10000"
+        }
+      }
+    }
+  }
+}

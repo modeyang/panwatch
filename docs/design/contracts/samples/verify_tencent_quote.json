@@ -1,0 +1,16 @@
+{
+  "sample": "tencent_quote",
+  "status": 200,
+  "bytes": 465,
+  "content_type": "text/html; charset=GBK",
+  "url": "https://qt.gtimg.cn/q={symbols}",
+  "fields_count": 88,
+  "first6": [
+    "1",
+    "上证指数",
+    "000001",
+    "3651.21",
+    "3674.49",
+    "3644.20"
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "name": "tencent_bath",
+  "timestamp": "2026-12-01T03:22:20.040418+00:00",
+  "method": "POST",
+  "url_template": "https://proxy.finance.qq.com/cgi/cgi-bin/generalminute/mini/bath?app=mini_h5",
+  "status": 200,
+  "response_bytes": 531,
+  "content_type": "application/json",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "code",
+      "msg",
+      "data"
+    ],
+    "fields": {
+      "code": {
+        "type": "number",
+        "magnitude": "0"
+      },
+      "msg": {
+        "type": "string",
+        "chars": 2,
+        "example": "ok"
+      },
+      "data": {
+        "type": "object",
+        "keys": [
+          "show",
+          "miniList"
+        ],
+        "fields": {
+          "show": {
+            "type": "boolean"
+          },
+          "miniList": {
+            "type": "array",
+            "length": 1,
+            "item": {
+              "type": "object",
+              "keys": [
+                "code",
+                "msg",
+                "data"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "sample_array": {
+    "path": "data.miniList",
+    "length": 1,
+    "first_item_shape": {
+      "type": "object",
+      "keys": [
+        "code",
+        "msg",
+        "data"
+      ],
+      "fields": {
+        "code": {
+          "type": "number",
+          "magnitude": "0"
+        },
+        "msg": {
+          "type": "string",
+          "chars": 0,
+          "example": ""
+        },
+        "data": {
+          "type": "object",
+          "keys": [
+            "stockCode",
+            "priceList",
+            "lastPoint",
+            "preClose"
+          ],
+          "fields": {
+            "stockCode": {
+              "type": "string",
+              "chars": 8,
+              "example": "text"
+            },
+            "priceList": {
+              "type": "array",
+              "length": 44,
+              "item": {
+                "type": "string",
+                "chars": 5,
+                "example": "10.12"
+              }
+            },
+            "lastPoint": {
+              "type": "object",
+              "keys": [
+                "tm",
+                "px"
+              ]
+            },
+            "preClose": {
+              "type": "string",
+              "chars": 5,
+              "example": "10.23"
+            }
+          }
+        }
+      }
+    }
+  }
+}

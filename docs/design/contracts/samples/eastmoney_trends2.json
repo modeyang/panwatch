@@ -1,0 +1,158 @@
+{
+  "name": "eastmoney_trends2",
+  "timestamp": "2026-12-01T03:22:18.562103+00:00",
+  "method": "GET",
+  "url_template": "https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=1.600000&fields1=f1%2Cf2%2Cf3%2Cf4%2Cf5%2Cf6%2Cf7%2Cf8%2Cf9%2Cf10%2Cf11%2Cf12%2Cf13%2Cf14&fields2=f51%2Cf52%2Cf53%2Cf54%2Cf55%2Cf56%2Cf57%2Cf58&beg=20261201&end=20261201&iscr=0",
+  "status": 200,
+  "response_bytes": 8021,
+  "content_type": "application/json; charset=UTF-8",
+  "parser": "json",
+  "json_shape": {
+    "type": "object",
+    "keys": [
+      "rc",
+      "rt",
+      "svr",
+      "lt",
+      "full",
+      "dlmkts",
+      "dsc",
+      "data"
+    ],
+    "fields": {
+      "rc": {
+        "type": "number",
+        "magnitude": "0"
+      },
+      "rt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "svr": {
+        "type": "number",
+        "magnitude": ">=10000"
+      },
+      "lt": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "full": {
+        "type": "number",
+        "magnitude": "1-99"
+      },
+      "dlmkts": {
+        "type": "string",
+        "chars": 0,
+        "example": ""
+      },
+      "dsc": {
+        "type": "string",
+        "chars": 1,
+        "example": "0"
+      },
+      "data": {
+        "type": "object",
+        "keys": [
+          "code",
+          "market",
+          "type",
+          "status",
+          "name",
+          "decimal",
+          "preSettlement",
+          "preClose",
+          "beticks",
+          "trendsTotal",
+          "time",
+          "kind",
+          "prePrice",
+          "tradePeriods",
+          "trends"
+        ],
+        "fields": {
+          "code": {
+            "type": "string",
+            "chars": 6,
+            "example": "numeric-like string"
+          },
+          "market": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "type": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "status": {
+            "type": "number",
+            "magnitude": "0"
+          },
+          "name": {
+            "type": "string",
+            "chars": 4,
+            "example": "浦发银行"
+          },
+          "decimal": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "preSettlement": {
+            "type": "number",
+            "magnitude": "0"
+          },
+          "preClose": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "beticks": {
+            "type": "string",
+            "chars": 41,
+            "example": "33300|34200|…"
+          },
+          "trendsTotal": {
+            "type": "number",
+            "magnitude": "100-9999"
+          },
+          "time": {
+            "type": "number",
+            "magnitude": ">=10000"
+          },
+          "kind": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "prePrice": {
+            "type": "number",
+            "magnitude": "1-99"
+          },
+          "tradePeriods": {
+            "type": "object",
+            "keys": [
+              "pre",
+              "after",
+              "periods"
+            ]
+          },
+          "trends": {
+            "type": "array",
+            "length": 114,
+            "item": {
+              "type": "string",
+              "chars": 63,
+              "example": "text"
+            }
+          }
+        }
+      }
+    }
+  },
+  "sample_array": {
+    "path": "data.trends",
+    "length": 114,
+    "first_item_shape": {
+      "type": "string",
+      "chars": 63,
+      "example": "text"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "sample": "fund_archive",
+  "status": 404,
+  "bytes": 25,
+  "content_type": null,
+  "url": "https://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc&code={fundcode}&topline=10000&year=&month=&rt={rand}",
+  "markers": {
+    "content": false,
+    "arryear": false,
+    "curyear": false
+  }
+}

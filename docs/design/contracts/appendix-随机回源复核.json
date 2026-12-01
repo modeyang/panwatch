@@ -1,0 +1,123 @@
+{
+  "method": "Random.Random(20261201).sample over interface names (five distinct endpoints); fresh public queries. Kline/trends/fund history failures used client-supported request shapes for second check where applicable; failures remain recorded if repeats were rejected.",
+  "seed": 20261201,
+  "selected": [
+    "eastmoney_kline",
+    "eastmoney_trends2",
+    "tencent_quote",
+    "fund_archive",
+    "fundgz"
+  ],
+  "checks": [
+    {
+      "sample": "eastmoney_kline",
+      "status": 200,
+      "bytes": 164,
+      "content_type": "application/json; charset=UTF-8",
+      "root_keys": [
+        "rc",
+        "rt",
+        "svr",
+        "lt",
+        "full",
+        "dlmkts",
+        "dsc",
+        "data"
+      ],
+      "data_keys": [
+        "code",
+        "market",
+        "name",
+        "decimal",
+        "dktotal",
+        "klines"
+      ],
+      "array": {
+        "key": "klines",
+        "length": 0,
+        "first": null
+      },
+      "http_outcome": "HTTP200; 业务数据见 array；HTTP200+klines空列表本身是空数据表现"
+    },
+    {
+      "sample": "eastmoney_trends2",
+      "status": 200,
+      "bytes": 8481,
+      "content_type": "application/json; charset=UTF-8",
+      "root_keys": [
+        "rc",
+        "rt",
+        "svr",
+        "lt",
+        "full",
+        "dlmkts",
+        "dsc",
+        "data"
+      ],
+      "data_keys": [
+        "code",
+        "market",
+        "type",
+        "status",
+        "name",
+        "decimal",
+        "preSettlement",
+        "preClose",
+        "beticks",
+        "trendsTotal",
+        "time",
+        "kind",
+        "prePrice",
+        "tradePeriods",
+        "trends"
+      ],
+      "array": {
+        "key": "trends",
+        "length": 121,
+        "first": "2026-12-01 09:30,10.12,10.12,10.12,10.12,3808,3853696.00,10.120"
+      },
+      "http_outcome": "HTTP200, data.trends数组已返回；初始连接曾失败一次"
+    },
+    {
+      "sample": "tencent_quote",
+      "status": 200,
+      "bytes": 465,
+      "content_type": "text/html; charset=GBK",
+      "fields_count": 88,
+      "first6": [
+        "1",
+        "上证指数",
+        "000001",
+        "3651.21",
+        "3674.49",
+        "3644.20"
+      ],
+      "url_template": "https://qt.gtimg.cn/q={symbols}",
+      "http_outcome": "HTTP200, GBK分号分隔文本"
+    },
+    {
+      "sample": "fund_archive",
+      "status": 200,
+      "bytes": 17688,
+      "content_type": "text/html; charset=utf-8",
+      "markers": {
+        "content": true,
+        "arryear": true,
+        "curyear": true
+      },
+      "http_outcome": "HTTP200且标记齐全",
+      "first_marker": "content:\"<div class='box'><div class='boxitem w790'><h4 class='t'><label class='left'><a t"
+    },
+    {
+      "sample": "fundgz",
+      "status": 200,
+      "bytes": 3924,
+      "content_type": "text/html",
+      "url_template": "https://fundgz.1234567.com.cn/js/{fundcode}.js?rt=<ms>",
+      "wrapper_found": false,
+      "body_prefix": "\n<!doctype html>\n<html>\n<head> \n<meta http-equiv=\"Content-Type\" content=\"text/ht",
+      "note": null,
+      "http_outcome": "HTTP200 HTML，但无jsonpgz包装：接口当前未提供可验证估值JSON"
+    }
+  ]
+}

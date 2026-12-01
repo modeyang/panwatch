@@ -1,0 +1,27 @@
+{
+  "name": "fundgz",
+  "timestamp": "2026-12-01T03:22:24.055848+00:00",
+  "method": "GET",
+  "url_template": "https://fundgz.1234567.com.cn/js/000001.js?rt=<ms>",
+  "status": 200,
+  "response_bytes": 3924,
+  "content_type": "text/html",
+  "parser": "jsonp",
+  "parse_error": "jsonpgz wrapper not found",
+  "body_prefix": "\n<!doctype html>\n<html>\n<head> \n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" /> \n<title>页面未找到 - 东方财富网</title> \n<!--<meta http-equiv=\"refresh\" content=\"5; url=",
+  "retry_status": 200,
+  "retry_bytes": 3924,
+  "retry_content_type": "text/html",
+  "retry_url": "https://fundgz.1234567.com.cn/js/{fundcode}.js?rt={ms}",
+  "retry_shape": {
+    "wrapper": "missing",
+    "prefix": "\n<!doctype html>\n<html>\n<head> \n<meta http-equiv=\"Content-Ty"
+  },
+  "retry2_status": 200,
+  "retry2_bytes": 3924,
+  "retry2_content_type": "text/html",
+  "retry2_url": "https://fundgz.1234567.com.cn/js/{fundcode}.js?rt={ms}",
+  "retry2_shape": {
+    "prefix": "\n<!doctype html>\n<html>\n<head> \n<meta http-equiv=\"Content-Type\" content=\"text/ht"
+  }
+}

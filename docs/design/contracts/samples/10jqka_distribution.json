@@ -1,0 +1,73 @@
+{
+  "name": "10jqka_distribution",
+  "timestamp": "2026-12-01T03:22:22.747764+00:00",
+  "method": "GET",
+  "url_template": "https://dq.10jqka.com.cn/fuyao/up_down_distribution/distribution/v2/realtime",
+  "status": 403,
+  "response_bytes": 25,
+  "content_type": null,
+  "parser": "json",
+  "parse_error": "Expecting value: line 1 column 1 (char 0)",
+  "body_prefix": "HTTP Error 403: Forbidden",
+  "retry_status": 200,
+  "retry_bytes": 459,
+  "retry_content_type": "application/json",
+  "retry_url": "https://dq.10jqka.com.cn/fuyao/up_down_distribution/distribution/v2/realtime?hexin-v=&type=all",
+  "retry_shape": {
+    "keys": [
+      "status_code",
+      "data",
+      "status_msg"
+    ],
+    "nested_keys": {
+      "data": [
+        "suspend",
+        "last_update_time",
+        "limit_down",
+        "limit_up",
+        "flat",
+        "up",
+        "down",
+        "table"
+      ]
+    }
+  },
+  "retry2_status": 200,
+  "retry2_bytes": 459,
+  "retry2_content_type": "application/json",
+  "retry2_url": "https://dq.10jqka.com.cn/fuyao/up_down_distribution/distribution/v2/realtime",
+  "retry2_shape": {
+    "keys": [
+      "status_code",
+      "data",
+      "status_msg"
+    ],
+    "field_types": {
+      "status_code": "int",
+      "data": "dict",
+      "status_msg": "str"
+    },
+    "nested_keys": {
+      "data": [
+        "suspend",
+        "last_update_time",
+        "limit_down",
+        "limit_up",
+        "flat",
+        "up",
+        "down",
+        "table"
+      ]
+    },
+    "nested_types": {
+      "suspend": "int",
+      "last_update_time": "str",
+      "limit_down": "int",
+      "limit_up": "int",
+      "flat": "int",
+      "up": "int",
+      "down": "int",
+      "table": "list"
+    }
+  }
+}
