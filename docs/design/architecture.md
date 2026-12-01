@@ -89,11 +89,9 @@ interface BarSource {
   fetchDailyBars(query: BarQuery, signal: AbortSignal):
     Promise<Result<{ bars: readonly Bar[], coveredFrom: TradeDate, coveredThrough: TradeDate }, FetchIssue>>
 }
-interface MonitorStore {
-  load(): PersistedState
-  commit(changes: WriteSet): void
+interface BarStore {
   readBars(query: BarQuery, sourceId: string): BarCache
-  prune(policy: RetentionPolicy, nowMs: number): void
+  writeBars(bars: readonly Bar[], coverage: { stockId: InstrumentId, sourceId: string, from: TradeDate, to: TradeDate }): void
 }
 interface Clock {
   nowMs(): number
@@ -120,7 +118,7 @@ interface Monitor {
 - `MonitorCommand` 带明确的 `op` 和必要字段，覆盖 `addStock(groupId, stockId)`、`removeStock(groupId, stockId)`、`saveGroup(id?, name)`、`deleteGroup(id)`、`saveRule(rule)`、`deleteRule(id)`。自选可先以市场和代码保存为待验证，首个有效标的结果补名称。`CommandError` 为 `invalid | not-found | conflict | storage`。配置命令、规则状态变更和报价提交由单引擎同步串行执行，网络期间仍可编辑，返回后按当前自选和规则评估。
 - `MonitorView` 含 `revision`、分组与标的、逐股报价含新鲜度、`session`、`refreshStatus`、规则、最近 100 条事件。`BarView` 含日线、覆盖区间和 `status: complete | partial | unavailable`。`subscribe` 注册时同步给当前状态，后续在提交或状态变化后推送，返回取消函数；侦听者异常与引擎评估隔离。`stop` 取消定时和在途网络，等待其退出后由 `main` 关闭数据库。`start` 幂等。
 - `evaluateAlerts(rules, quote, previous, session): { nextStates, events }` 为纯计算。`RuleEvaluator(prev: Quote, next: Quote, rule: AlertRule): number | undefined` 通过 `kind` 注册，越界时返回用于比较的当前指标值，否则返回空。绝对涨跌幅规则据此可在事件中记录实际用于比较的绝对值。越界判定、连续性检查和事件提交各有单一归属。
-- 同源 HTTP 为 `GET /api/state`、`POST /api/commands`、`POST /api/quotes/refresh`、`GET /api/bars?stockId&from&to`。业务错误映射为 400/404/409/503，报价或历史的部分失败由响应中的业务状态表达。`GET /api/state` 每 5 秒读取引擎快照，无远程行情请求。初版传全量状态，限制为 50 只标的和 100 条最近事件。UI 自行负责显示格式，阈值解析与校验由服务端统一确认。
+- 同源 HTTP 为 `GET /api/state`、`POST /api/commands`、`POST /api/quotes/refresh`、`GET /api/stocks/{stockId}/bars?days=120`。日 K 路由为只读；响应包含 `bars`、`coverage`、`missing` 与 `unavailable`，失败时保留已缓存结果。业务错误映射为 400/404/409/503，报价或历史的部分失败由响应中的业务状态表达。`GET /api/state` 每 5 秒读取引擎快照，无远程行情请求。初版传全量状态，限制为 50 只标的和 100 条最近事件。UI 自行负责显示格式，阈值解析与校验由服务端统一确认。
 
 ## 刷新与提醒数据流
 

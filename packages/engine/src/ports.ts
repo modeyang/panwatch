@@ -1,4 +1,4 @@
-import type { Quote, QuoteOutcome, Stock, WatchGroup } from "./domain.ts";
+import type { Bar, DateRange, FetchIssue, Quote, QuoteOutcome, Result, Stock, WatchGroup } from "./domain.ts";
 
 export interface GroupStore {
   listGroups(): WatchGroup[];
@@ -30,6 +30,22 @@ export interface MarketCalendar {
   nextOpen(from: string): string | undefined;
   sessionOf(nowMs: number): "pre-open" | "continuous" | "lunch" | "closed" | "non-trading-day" | "calendar-uncovered";
   sessionAt(nowMs: number): { date: string; phase: "open" | "closed" | "unknown"; reason: "continuous" | "lunch" | "closed" | "non-trading-day" | "calendar-uncovered"; sessionStartMs?: number; nextOpenMs?: number };
+}
+
+export interface BarQuery {
+  stockId: string;
+  from: string;
+  to: string;
+}
+
+export interface BarSource {
+  readonly sourceId: string;
+  fetchDailyBars(query: BarQuery, signal: AbortSignal): Promise<Result<{ bars: readonly Bar[]; coveredFrom: string; coveredThrough: string; issues?: readonly FetchIssue[] }, FetchIssue>>;
+}
+
+export interface BarStore {
+  readBars(query: BarQuery, sourceId: string): { bars: Bar[]; coverage: DateRange[] };
+  writeBars(bars: readonly Bar[], coverage?: { stockId: string; sourceId: string; from: string; to: string }): void;
 }
 
 export interface QuoteSource {

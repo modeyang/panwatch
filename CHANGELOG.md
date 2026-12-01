@@ -2,6 +2,13 @@
 
 ## 未发布
 
+- 完成 [#7](https://github.com/modeyang/panwatch/issues/7)：日 K 首次加载与离线缓存。东财 `klt=101&fqt=0` 未复权日 K 适配器、`bars`/`bar_coverage` SQLite 缓存、按缺口补抓的 history 用例、`GET /api/stocks/{stockId}/bars?days=120` 与可键盘访问的 OHLC 表。
+- 验证：`npm run typecheck` 通过；`npm test` 54 项通过。夹具实测请求：全覆盖 0 次；单缺口 1 次 `2026-11-28..12-01`；双缺口 2 次 `11-24..11-26`、`11-29..12-01`；收盘前 0 次；收盘后 1 次 `12-01..12-01`。
+- 真服务实测（2026-12-01 16:47 上海，已收盘）：`GET /api/stocks/SSE:600519/bars?days=120` 返回 `bars:0`、`coverage:[]`、`missing:2026-08-04..2026-12-01`、`unavailable:true`，本机到东财不可达，未伪造数据。
+- 口径：价格万分之一元；成交量单位未从样本确证，`volumeShares` 一律 `null`；当天是否收盘用 #6 `MarketCalendar.sessionAt`/`isOpen` 判定，当日 15:00 后才允许含当天。
+- 限制：停牌/上市前空区间保留为缺口，不冒记覆盖；不含 #8 的保留裁剪与覆盖过期策略。
+- 范围：`apps/local-server/src/{main,http,bars-http.test}.ts`、`apps/web/index.html`、`docs/adr/0002-daily-bar-cache.md`、`docs/design/architecture.md`、`packages/adapters/eastmoney/{index.ts,kline.test.ts,fixtures/README.md,fixtures/kline-invalid.json,fixtures/kline-synthetic.json}`、`packages/adapters/sqlite/store.ts`、`packages/adapters/sqlite/store.test.ts`、`packages/engine/src/{domain,ports,history,history.test}.ts`。
+
 - 完成 [#5](https://github.com/modeyang/panwatch/issues/5)：手动刷新接入东财 push2 批量报价（腾讯 QT 作最小备源，`PANWATCH_QUOTE_SOURCE=tencent` 切换），逐股显示名称、最新价、涨跌幅、行情时间、状态徽标与失败类别；成功才覆盖、失败保留上次有效值，首个有效结果补全名称并把待验证标的转 `active`。
 - 验证：`npm run typecheck` 通过；`npm test` 40 项通过；2026-12-01 16:01（北京时间，收市后）真实刷新 3 只全部成功并标注 `closed`；网络不可达/超时/429/非 JSON 四种演练均保留旧值并给出对应失败类别；重启进程后报价与名称仍在。
 - 口径：价格万分之一元、涨跌幅基点、Unix 毫秒 + `Asia/Shanghai`；东财实时授权未确证，`feedMode` 默认 `unknown`，因此盘中也不标 `fresh`；`fresh` 只要求行情时间落在当前交易段且与本地时间差 0–60 秒内。

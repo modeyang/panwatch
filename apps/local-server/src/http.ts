@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { createGroupEngine } from "../../../packages/engine/src/index.ts";
 import type { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
 import type { createScheduler } from "../../../packages/engine/src/scheduler.ts";
+import type { createHistoryEngine } from "../../../packages/engine/src/history.ts";
 
 type GroupEngine = ReturnType<typeof createGroupEngine>;
 type QuoteEngine = ReturnType<typeof createQuoteEngine>;
@@ -14,7 +15,7 @@ function json(res: ServerResponse, status: number, value: unknown) {
   res.end(JSON.stringify(value));
 }
 
-export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, scheduler?: ReturnType<typeof createScheduler>) {
+export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, scheduler?: ReturnType<typeof createScheduler>, history?: ReturnType<typeof createHistoryEngine>) {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const address = req.socket.localAddress;
     const port = req.socket.localPort;
@@ -32,6 +33,18 @@ export function createHttpServer(engine: GroupEngine, quotes?: QuoteEngine, sche
     if (req.method === "GET" && req.url === "/api/state") {
       const stocks = quotes ? quotes.state() : engine.listStocks().map((stock) => ({ ...stock, quote: null, lastError: null }));
       return json(res, 200, { groups: engine.listGroups(), stocks, ...(scheduler ? { scheduler: scheduler.status() } : {}) });
+    }
+    const barPath = req.method === "GET" && /^\/api\/stocks\/([^/?#]+)\/bars(?:\?([^#]*))?$/.exec(req.url ?? "");
+    if (barPath) {
+      let stockId: string;
+      try { stockId = decodeURIComponent(barPath[1]); } catch { return json(res, 400, { error: "invalid-stock" }); }
+      if (!/^(SSE|SZSE):\d{6}$/.test(stockId)) return json(res, 400, { error: "invalid-stock" });
+      const params = new URLSearchParams(barPath[2] ?? "");
+      const days = Number(params.get("days") ?? "120");
+      if (!Number.isInteger(days) || days < 1 || days > 120) return json(res, 400, { error: "invalid-days" });
+      if (!history) return json(res, 503, { error: "history-unavailable" });
+      try { return json(res, 200, await history.getDailyBars(stockId, { days })); }
+      catch { return json(res, 503, { error: "storage-unavailable" }); }
     }
     if (req.method === "POST" && req.url === "/api/quotes/refresh") {
       if (!quotes) return json(res, 503, { error: "quotes-unavailable" });

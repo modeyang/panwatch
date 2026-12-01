@@ -1,6 +1,7 @@
 import { createGroupEngine } from "../../../packages/engine/src/index.ts";
 import { createQuoteEngine } from "../../../packages/engine/src/quotes.ts";
-import { createEastmoneyQuoteSource } from "../../../packages/adapters/eastmoney/index.ts";
+import { createEastmoneyBarSource, createEastmoneyQuoteSource } from "../../../packages/adapters/eastmoney/index.ts";
+import { createHistoryEngine } from "../../../packages/engine/src/history.ts";
 import { createTencentQuoteSource } from "../../../packages/adapters/tencent/index.ts";
 import { openGroupStore } from "../../../packages/adapters/sqlite/store.ts";
 import { createHttpServer } from "./http.ts";
@@ -25,7 +26,8 @@ try {
   const clock = { nowMs: Date.now, after(delay: number, task: () => void) { const id = setTimeout(task, delay); return () => clearTimeout(id); } };
   const quotes = createQuoteEngine({ store, source, calendar });
   const scheduler = createScheduler(clock, calendar, () => quotes.refresh());
-  const server = createHttpServer(engine, quotes, scheduler);
+  const history = createHistoryEngine({ store, source: createEastmoneyBarSource(), calendar });
+  const server = createHttpServer(engine, quotes, scheduler, history);
   server.on("error", (error) => {
     scheduler.stop();
     console.error(`服务启动失败：${error.message}`);

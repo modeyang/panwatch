@@ -39,6 +39,25 @@ export interface Quote {
   feedMode: FeedMode;
 }
 
+export interface Bar {
+  stockId: string;
+  period: "1d";
+  tradeDate: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volumeShares: number | null;
+  adjustment: "none";
+  sourceId: string;
+  fetchedAtMs: number;
+}
+
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
 export type GroupError = "invalid-name" | "group-limit" | "not-found" | "default-group";
 export type StockError = "not-group" | "not-stock" | "duplicate-in-group" | "stock-limit" | "invalid-code";
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };

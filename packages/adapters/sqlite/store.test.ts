@@ -30,3 +30,20 @@ test("latest quote and completed name survive a process restart", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("bars and coverage survive restart and stay isolated by source", () => {
+  const dir = mkdtempSync(join(tmpdir(), "panwatch-bars-"));
+  const path = join(dir, "test.sqlite");
+  const storedBar = { stockId: "SSE:600000", period: "1d" as const, tradeDate: "2026-11-30", open: 1_000, high: 3_000, low: 900, close: 2_000, volumeShares: null, adjustment: "none" as const, sourceId: "eastmoney", fetchedAtMs: 1 };
+  try {
+    let store = openGroupStore(path);
+    store.writeBars([storedBar], { stockId: "SSE:600000", sourceId: "eastmoney", from: "2026-11-01", to: "2026-11-30" });
+    store.close();
+    store = openGroupStore(path);
+    assert.deepEqual(store.readBars({ stockId: "SSE:600000", from: "2026-11-01", to: "2026-11-30" }, "eastmoney"), { bars: [storedBar], coverage: [{ from: "2026-11-01", to: "2026-11-30" }] });
+    assert.deepEqual(store.readBars({ stockId: "SSE:600000", from: "2026-11-01", to: "2026-11-30" }, "tencent"), { bars: [], coverage: [] });
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
