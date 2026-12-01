@@ -27,6 +27,34 @@ async function call(port: number, path: string, options: { method?: string; host
   return result;
 }
 
+test("DELETE group enforces origin and reports default, missing, and successful deletion", async () => {
+  const store = openGroupStore(":memory:");
+  const engine = createGroupEngine(store);
+  const created = engine.createGroup("临时分组");
+  assert.equal(created.ok, true);
+  if (!created.ok) throw new Error("创建测试分组失败");
+  const server = createHttpServer(engine);
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as { port: number }).port;
+    const origin = `http://127.0.0.1:${port}`;
+    const options = { method: "DELETE", origin };
+    const crossSite = await call(port, `/api/groups/${created.value.id}`, { method: "DELETE", origin: "https://evil.example" });
+    assert.deepEqual([crossSite.status, JSON.parse(crossSite.body)], [403, { error: "invalid-origin" }]);
+    const defaultGroup = await call(port, "/api/groups/default", options);
+    assert.deepEqual([defaultGroup.status, JSON.parse(defaultGroup.body)], [409, { error: "default-group" }]);
+    const missing = await call(port, "/api/groups/missing", options);
+    assert.deepEqual([missing.status, JSON.parse(missing.body)], [404, { error: "not-group" }]);
+    const deleted = await call(port, `/api/groups/${created.value.id}`, options);
+    assert.deepEqual(deleted, { status: 204, body: "" });
+    assert.deepEqual(engine.listGroups().map((group) => group.id), ["default"]);
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
 test("HTTP and SQLite persist groups, protect default group and reject cross-site requests", async () => {
   const dir = mkdtempSync(join(tmpdir(), "panwatch-test-"));
   const path = join(dir, "test.sqlite");

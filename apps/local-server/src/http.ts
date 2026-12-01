@@ -18,7 +18,7 @@ export function createHttpServer(engine: GroupEngine) {
     if (address !== "127.0.0.1" || req.headers.host !== `127.0.0.1:${port}`) {
       return json(res, 403, { error: "invalid-host" });
     }
-    if (req.method === "POST" && req.headers.origin !== `http://127.0.0.1:${port}`) {
+    if ((req.method === "POST" || req.method === "DELETE") && req.headers.origin !== `http://127.0.0.1:${port}`) {
       return json(res, 403, { error: "invalid-origin" });
     }
     if (req.method === "GET" && req.url === "/") {
@@ -27,6 +27,22 @@ export function createHttpServer(engine: GroupEngine) {
     }
     if (req.method === "GET" && req.url === "/api/health") return json(res, 200, { ok: true });
     if (req.method === "GET" && req.url === "/api/state") return json(res, 200, { groups: engine.listGroups() });
+    const groupPath = req.method === "DELETE" && /^\/api\/groups\/([^/?#]+)$/.exec(req.url ?? "");
+    if (groupPath) {
+      let id: string;
+      try {
+        id = decodeURIComponent(groupPath[1]);
+      } catch {
+        return json(res, 400, { error: "invalid-command" });
+      }
+      try {
+        const result = engine.deleteGroup(id);
+        if (result.ok) return res.writeHead(204).end();
+        return json(res, result.error === "not-found" ? 404 : 409, { error: result.error === "not-found" ? "not-group" : result.error });
+      } catch {
+        return json(res, 503, { error: "storage-unavailable" });
+      }
+    }
     if (req.method !== "POST" || req.url !== "/api/commands") return json(res, 404, { error: "not-found" });
 
     try {
