@@ -2,6 +2,13 @@ import type { Bar, FeedMode, FetchIssue, QuoteOutcome, Result, Stock, StockExcha
 import type { BarQuery, BarSource, QuoteSource } from "../../engine/src/ports.ts";
 
 const DEFAULT_BASE_URL = "https://qt.gtimg.cn/q=";
+const HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Referer: "https://gu.qq.com/" };
+
+function networkIssue(error: unknown): FetchIssue {
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return { kind: "timeout" };
+  const cause = error instanceof Error ? error.cause as { code?: string } | undefined : undefined;
+  return cause && ["UND_ERR_SOCKET", "ECONNRESET"].includes(cause.code ?? "") ? { kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue : { kind: "unavailable" };
+}
 // 备源最小实现：字段口径按 #1 实测（0 起编号 1 名称、2 代码、3 价格、30 时间、32 涨跌幅百分数）。
 const BATCH_SIZE = 20;
 const KLINE_BASE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
@@ -88,14 +95,16 @@ export function createTencentBarSource(options: TencentBarOptions = {}): BarSour
 
       let response: Response;
       try {
-        response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
+        response = await doFetch(url, { headers: HEADERS, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
       } catch (error) {
-        const timedOut = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
-        return { ok: false, error: { kind: timedOut ? "timeout" : "unavailable" } };
+        return { ok: false, error: networkIssue(error) };
       }
       if (response.status !== 200) return { ok: false, error: { kind: response.status === 429 ? "rate-limited" : "unavailable" } };
+      let text: string;
+      try { text = await response.text(); } catch (error) { return { ok: false, error: networkIssue(error) }; }
+      if (!text.trim()) return { ok: false, error: { kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue };
       let payload: unknown;
-      try { payload = await response.json(); } catch { return { ok: false, error: { kind: "bad-payload" } }; }
+      try { payload = JSON.parse(text); } catch { return { ok: false, error: { kind: "bad-payload" } }; }
       if (!payload || typeof payload !== "object" || !("code" in payload) || payload.code !== 0) return { ok: false, error: { kind: "unavailable" } };
       const data = "data" in payload && payload.data && typeof payload.data === "object" ? payload.data as Record<string, unknown> : null;
       const node = data?.[code];
@@ -155,14 +164,15 @@ export function createTencentQuoteSource(options: TencentQuoteOptions = {}): Quo
     let status: number;
     let text: string;
     try {
-      const response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
+      const response = await doFetch(url, { headers: HEADERS, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
       status = response.status;
       // 响应是 GBK；结构、代码、价格、时间校验不过就不用。
       text = new TextDecoder("gb18030").decode(await response.arrayBuffer());
-    } catch {
-      return failAll({ kind: "timeout" });
+    } catch (error) {
+      return failAll(networkIssue(error));
     }
     if (status !== 200) return failAll({ kind: status === 429 ? "rate-limited" : "unavailable" });
+    if (!text.trim()) return failAll({ kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue);
 
     const byCode = new Map<string, string[]>();
     for (const line of text.split(";")) {

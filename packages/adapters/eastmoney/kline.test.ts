@@ -14,6 +14,14 @@ function sourceFor(body: unknown, status = 200) {
   return { source, calls };
 }
 
+test("K 线请求带东财 Referer 和浏览器 UA", async () => {
+  let headers: Headers | undefined;
+  const source = createEastmoneyBarSource({ minIntervalMs: 0, fetch: (async (_input: string | URL | Request, init?: RequestInit) => { headers = new Headers(init?.headers); return new Response(JSON.stringify(fixture("kline-synthetic.json"))); }) as typeof fetch });
+  await source.fetchDailyBars(query, AbortSignal.timeout(1_000));
+  assert.match(headers?.get("user-agent") ?? "", /Chrome/);
+  assert.equal(headers?.get("referer"), "https://quote.eastmoney.com/");
+});
+
 test("parses only valid OHLC bars and leaves unverified volume units null", async () => {
   const { source, calls } = sourceFor(fixture("kline-synthetic.json"));
   const result = await source.fetchDailyBars(query, AbortSignal.timeout(1_000));

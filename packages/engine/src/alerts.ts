@@ -44,8 +44,11 @@ export function createAlertEngine(store: AlertStore, calendar: MarketCalendar, n
         const key = rule.id;
         const quote = current.get(rule.stockId);
         const value = rule.kind === "price" ? quote?.last : quote?.changeBps;
-        if (failedStockIds.includes(rule.stockId) || !quote || value == null || quote.asOfMs === null || session.phase !== "open" || session.sessionStartMs === undefined || quote.asOfMs < session.sessionStartMs || quote.asOfMs > at || (quote.feedMode === "current" && quoteStatus(quote, at, calendar) !== "fresh")) { next.delete(key); continue; }
+        if (failedStockIds.includes(rule.stockId) || !quote) continue;
+        if (quote.asOfMs === null || (session.sessionStartMs !== undefined && quote.asOfMs < session.sessionStartMs)) { next.delete(key); continue; }
+        if (value == null || session.phase !== "open" || session.sessionStartMs === undefined || quote.asOfMs > at || (quote.feedMode === "current" && quoteStatus(quote, at, calendar) !== "fresh")) continue;
         const saved = next.get(key);
+        if (saved && saved.sourceId !== quote.sourceId) { next.delete(key); continue; }
         const prev = saved?.version === rule.version ? saved : undefined;
         if (prev && prev.sourceId === quote.sourceId && prev.sessionStartMs === session.sessionStartMs && quote.asOfMs <= prev.asOfMs) continue;
         if (prev && prev.sourceId === quote.sourceId && prev.sessionStartMs === session.sessionStartMs && (rule.direction === "up" ? prev.value < rule.threshold && value >= rule.threshold : prev.value > rule.threshold && value <= rule.threshold)) {

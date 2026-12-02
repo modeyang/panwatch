@@ -15,6 +15,26 @@ function fakeFetch(handler: (url: string) => Response) {
   return { calls, impl };
 }
 
+test("腾讯行情请求携带浏览器头，空响应和重置标记可区分超时", async () => {
+  const headers: Headers[] = [];
+  const responses = [new Response(""), new TypeError("fetch failed", { cause: { code: "UND_ERR_SOCKET" } }), new DOMException("timeout", "TimeoutError")];
+  const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+    headers.push(new Headers(init?.headers));
+    const result = responses.shift()!;
+    if (result instanceof Error) throw result;
+    return result;
+  }) as typeof fetch;
+  const source = createTencentQuoteSource({ fetch: fetcher });
+  for (const expected of [{ kind: "unavailable", httpStatus: "empty-reply" }, { kind: "unavailable", httpStatus: "empty-reply" }, { kind: "timeout" }]) {
+    const result = (await source.fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+    assert.deepEqual(result, { ok: false, error: expected });
+  }
+  for (const header of headers) {
+    assert.match(header.get("user-agent") ?? "", /Chrome/);
+    assert.equal(header.get("referer"), "https://gu.qq.com/");
+  }
+});
+
 test("parses the recorded GBK sample into 万分之一元 and 基点", async () => {
   const { calls, impl } = fakeFetch(() => new Response(encoded));
   const outcomes = await createTencentQuoteSource({ fetch: impl }).fetchQuotes(["SSE:600000", "SZSE:300750"], AbortSignal.timeout(1_000));

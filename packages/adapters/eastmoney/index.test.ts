@@ -21,6 +21,26 @@ function fakeFetch(handler: (url: string, index: number) => Response | Promise<R
 const json = (body: string, init?: ResponseInit) => new Response(body, { status: 200, ...init });
 const noWait = { minIntervalMs: 0 };
 
+test("请求携带浏览器头，空响应与连接重置不误判为超时", async () => {
+  const headers: Headers[] = [];
+  const responses = [new Response(""), new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }), new DOMException("timeout", "TimeoutError")];
+  const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+    headers.push(new Headers(init?.headers));
+    const result = responses.shift()!;
+    if (result instanceof Error) throw result;
+    return result;
+  }) as typeof fetch;
+  const source = createEastmoneyQuoteSource({ baseUrl: "https://push2.eastmoney.com/api/qt/ulist.np/get", fetch: fetcher, ...noWait });
+  for (const expected of [{ kind: "unavailable", httpStatus: "empty-reply" }, { kind: "unavailable", httpStatus: "empty-reply" }, { kind: "timeout" }]) {
+    const result = (await source.fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+    assert.deepEqual(result, { ok: false, error: expected });
+  }
+  for (const header of headers) {
+    assert.match(header.get("user-agent") ?? "", /Chrome/);
+    assert.equal(header.get("referer"), "https://quote.eastmoney.com/");
+  }
+});
+
 test("maps a recorded two-stock sample into 万分之一元 and 基点", async () => {
   const { impl } = fakeFetch(() => json(two));
   const source = createEastmoneyQuoteSource({ fetch: impl, ...noWait });
@@ -35,9 +55,34 @@ test("maps a recorded two-stock sample into 万分之一元 and 基点", async (
   // 10.20 元 → 102000；-0.29% → -29 基点；f124 是 epoch 秒，转毫秒。
   assert.deepEqual(
     { last: sse.value.quote.last, changeBps: sse.value.quote.changeBps, asOfMs: sse.value.quote.asOfMs, feedMode: sse.value.quote.feedMode },
-    { last: 102_000, changeBps: -29, asOfMs: 1_796_105_796_000, feedMode: "unknown" },
+    { last: 102_000, changeBps: -29, asOfMs: 1_796_105_796_000, feedMode: "delayed" },
   );
   assert.deepEqual([szse.value.quote.last, szse.value.quote.changeBps], [2_209_900, 100]);
+});
+
+test("tries quote hosts in order and marks push2 current only when supplier time is within five seconds", async () => {
+  const now = Date.UTC(2026, 11, 2, 3, 30);
+  const calls: string[] = [];
+  const fetcher = (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(new URL(url).hostname);
+    return url.includes("push2.eastmoney.com") ? new Response("") : json(two.replaceAll("1796105796", String((now - 2_000) / 1_000)));
+  }) as typeof fetch;
+  const source = createEastmoneyQuoteSource({ fetch: fetcher, now: () => now, ...noWait });
+  const fallback = (await source.fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+  assert.deepEqual(calls, ["push2.eastmoney.com", "push2delay2.eastmoney.com"]);
+  assert.ok(fallback?.ok);
+  if (fallback?.ok) assert.equal(fallback.value.quote.feedMode, "delayed");
+
+  const currentFetcher = (async () => json(two.replaceAll("1796105796", String(now / 1_000)))) as typeof fetch;
+  const current = (await createEastmoneyQuoteSource({ fetch: currentFetcher, now: () => now, ...noWait }).fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+  assert.ok(current?.ok);
+  if (current?.ok) assert.equal(current.value.quote.feedMode, "current");
+
+  const delayedFetcher = (async () => json(two.replaceAll("1796105796", String((now - 5_001) / 1_000)))) as typeof fetch;
+  const stale = (await createEastmoneyQuoteSource({ fetch: delayedFetcher, now: () => now, ...noWait }).fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+  assert.ok(stale?.ok);
+  if (stale?.ok) assert.equal(stale.value.quote.feedMode, "delayed");
 });
 
 test("request carries fltt=2 and the verified field list", async () => {

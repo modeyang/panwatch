@@ -25,10 +25,9 @@ export function quoteStatus(quote: StoredQuote, nowMs: number, calendar?: Market
   const session = calendar ? calendar.sessionAt(nowMs) : sessionAt(nowMs);
   if (session.phase === "closed") return "closed";
   if (session.phase === "unknown") return "stale";
-  // 口径未知或延时线路不冒充当前价。
-  if (quote.feedMode !== "current" || quote.asOfMs === null) return "stale";
+  if (quote.asOfMs === null) return "stale";
   const age = nowMs - quote.asOfMs;
-  if (age < 0 || age > FRESH_WINDOW_MS || quote.asOfMs < (session.sessionStartMs ?? Infinity)) return "stale";
+  if (age < 0 || age > FRESH_WINDOW_MS) return "stale";
   return "fresh";
 }
 

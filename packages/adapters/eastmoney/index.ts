@@ -2,6 +2,14 @@ import type { Bar, FeedMode, FetchIssue, Quote, QuoteOutcome, Result, Stock, Sto
 import type { BarQuery, BarSource, QuoteSource } from "../../engine/src/ports.ts";
 
 const DEFAULT_BASE_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get";
+const QUOTE_BASE_URLS = [DEFAULT_BASE_URL, "https://push2delay2.eastmoney.com/api/qt/ulist.np/get", "https://push2delay.eastmoney.com/api/qt/ulist.np/get"];
+const HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Referer: "https://quote.eastmoney.com/" };
+
+function networkIssue(error: unknown): FetchIssue {
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return { kind: "timeout" };
+  const cause = error instanceof Error ? error.cause as { code?: string } | undefined : undefined;
+  return cause && ["UND_ERR_SOCKET", "ECONNRESET"].includes(cause.code ?? "") ? { kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue : { kind: "unavailable" };
+}
 // 契约文档：扩展按每批 80 个 secids 分片；81 项实测未截断，但上游硬上限未确证，仍按 80 保守分片。
 const BATCH_SIZE = 80;
 // 契约文档：取证请求间隔至少 1.05 秒；429 的 Retry-After 与限流阈值未确证。
@@ -14,7 +22,6 @@ const DAY_MS = 86_400_000;
 
 export interface EastmoneyQuoteOptions {
   baseUrl?: string;
-  feedMode?: FeedMode;
   fetch?: typeof fetch;
   batchSize?: number;
   minIntervalMs?: number;
@@ -99,14 +106,16 @@ export function createEastmoneyBarSource(options: EastmoneyBarOptions = {}): Bar
         const fetchedAtMs = now();
         let response: Response;
         try {
-          response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestTimeoutMs ?? 5_000)]) });
+          response = await doFetch(url, { headers: HEADERS, signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestTimeoutMs ?? 5_000)]) });
         } catch (error) {
-          const timedOut = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
-          return { ok: false, error: { kind: timedOut ? "timeout" : "unavailable" } } as const;
+          return { ok: false, error: networkIssue(error) } as const;
         }
         if (response.status !== 200) return { ok: false, error: issueOfStatus(response.status, (name) => response.headers.get(name)) } as const;
+        let text: string;
+        try { text = await response.text(); } catch (error) { return { ok: false, error: networkIssue(error) } as const; }
+        if (!text.trim()) return { ok: false, error: { kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue } as const;
         let payload: unknown;
-        try { payload = await response.json(); } catch { return { ok: false, error: { kind: "bad-payload" } } as const; }
+        try { payload = JSON.parse(text); } catch { return { ok: false, error: { kind: "bad-payload" } } as const; }
         if (!payload || typeof payload !== "object" || !("rc" in payload) || payload.rc !== 0) return { ok: false, error: { kind: "unavailable" } } as const;
         const data = "data" in payload ? payload.data : null;
         const klines = data && typeof data === "object" && "klines" in data ? data.klines : null;
@@ -144,9 +153,7 @@ function validTradeDate(value: string): boolean {
 
 export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}): QuoteSource {
   const sourceId = "eastmoney";
-  const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-  // 延时线路（push2delay）与实时口径未确证的线路都不标 current。
-  const feedMode = options.feedMode ?? (new URL(baseUrl).hostname.includes("push2delay") ? "delayed" : "unknown");
+  const baseUrls = options.baseUrl ? [options.baseUrl] : QUOTE_BASE_URLS;
   const doFetch = options.fetch ?? fetch;
   const batchSize = options.batchSize ?? BATCH_SIZE;
   const minIntervalMs = options.minIntervalMs ?? MIN_INTERVAL_MS;
@@ -157,7 +164,7 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
   // 同源并发上限 1：批次串行，跨调用也排队，保证最小间隔对所有请求生效。
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function requestBatch(ids: readonly string[], signal: AbortSignal): Promise<Map<string, QuoteOutcome>> {
+  async function requestBatch(baseUrl: string, ids: readonly string[], signal: AbortSignal): Promise<Map<string, QuoteOutcome>> {
     const results = new Map<string, QuoteOutcome>();
     const failAll = (issue: FetchIssue) => {
       for (const id of ids) results.set(id, { ok: false, error: issue });
@@ -167,23 +174,22 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
     const wait = minIntervalMs - (now() - lastStartMs);
     if (wait > 0) await sleep(wait);
     lastStartMs = now();
-    const receivedAtMs = now();
 
     let status: number;
     let headers: (name: string) => string | null;
     let text: string;
     try {
       // 供应商不提供单股状态字段：HTTP 200 不等于每只都成功，逐项校验。
-      const response = await doFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
+      const response = await doFetch(url, { headers: HEADERS, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) });
       status = response.status;
       headers = (name) => response.headers.get(name);
       text = await response.text();
     } catch (error) {
-      // 超时/取消与网络不可达分开归类。
-      const aborted = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
-      return failAll({ kind: aborted ? "timeout" : "unavailable" });
+      return failAll(networkIssue(error));
     }
     if (status !== 200) return failAll(issueOfStatus(status, headers));
+    if (!text.trim()) return failAll({ kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue);
+    const receivedAtMs = now();
 
     let payload: unknown;
     try {
@@ -203,9 +209,13 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
       if (typeof row.f12 === "string" && /^\d{6}$/.test(row.f12) && (row.f13 === 0 || row.f13 === 1)) bySecid.set(`${row.f13}.${row.f12}`, row);
     }
 
+    const hostname = new URL(baseUrl).hostname;
+    const mode = hostname === "push2.eastmoney.com" ? "current" : hostname.startsWith("push2delay") ? "delayed" : "unknown";
     for (const id of ids) {
       const [exchange, code] = id.split(":") as [StockExchange, string];
       const row = bySecid.get(secidOf(id) ?? "");
+      const asOfMs = typeof row?.f124 === "number" && Number.isFinite(row.f124) && row.f124 > 0 ? row.f124 * 1_000 : null;
+      const feedMode = mode === "current" && (asOfMs === null || receivedAtMs < asOfMs || receivedAtMs - asOfMs > 5_000) ? "delayed" : mode;
       const quote = row ? parseItem(row, id, receivedAtMs, sourceId, feedMode) : null;
       if (!quote) {
         results.set(id, { ok: false, error: { kind: "bad-payload" } });
@@ -234,9 +244,20 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
           }
           const valid = batch.filter((id) => secidOf(id));
           if (limited || valid.length === 0) continue;
-          const outcomes = await requestBatch(valid, signal);
-          for (const [id, outcome] of outcomes) results.set(id, outcome);
-          limited = [...outcomes.values()].some((outcome) => !outcome.ok && outcome.error.kind === "rate-limited");
+          let unresolved = valid;
+          for (const baseUrl of baseUrls) {
+            const outcomes = await requestBatch(baseUrl, unresolved, signal);
+            unresolved = [];
+            for (const [id, outcome] of outcomes) {
+              if (outcome.ok) results.set(id, outcome);
+              else {
+                results.set(id, outcome);
+                if (outcome.error.kind === "rate-limited") limited = true;
+                else if (outcome.error.kind === "unavailable" || outcome.error.kind === "timeout") unresolved.push(id);
+              }
+            }
+            if (limited || unresolved.length === 0) break;
+          }
         }
         return results;
       });
