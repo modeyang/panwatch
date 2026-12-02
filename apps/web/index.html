@@ -1,55 +1,320 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>panwatch 自选</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>panwatch 盯盘</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --up: #cf2a2a;            /* A 股口径：涨红 */
+    --down: #17864b;          /* A 股口径：跌绿 */
+    --flat: #6b7280;
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --border: #e3e6eb;
+    --border-strong: #cfd4dc;
+    --text: #1f2328;
+    --muted: #6b7280;
+    --accent: #1f5fbf;
+    --stripe: #fafbfc;
+    --hover: #f0f4fa;
+    /* 状态徽标一色系 */
+    --status-fresh-bg: #e6effd; --status-fresh-fg: #1d4ed8;
+    --status-stale-bg: #fdf2dd; --status-stale-fg: #8a5a06;
+    --status-closed-bg: #eef0f3; --status-closed-fg: #5b6472;
+    --status-unavailable-bg: #fbe9ea; --status-unavailable-fg: #a12a2a;
+    /* 口径徽标一色系 */
+    --feed-current-bg: #f2f3f5; --feed-current-fg: #6b7280;
+    --feed-delayed-bg: #f1ecfb; --feed-delayed-fg: #5b3aa8;
+    --feed-unknown-bg: #e7f2f4; --feed-unknown-fg: #1f606b;
+    --radius: 8px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --up: #f2685f; --down: #43b581; --flat: #9aa4b2;
+      --bg: #14171b; --surface: #1b1f24; --border: #2b3037; --border-strong: #3a4048;
+      --text: #e6e8eb; --muted: #98a1ad; --accent: #7aa7ee; --stripe: #1e2228; --hover: #232830;
+      --status-fresh-bg: #1b2b45; --status-fresh-fg: #9dc0f0;
+      --status-stale-bg: #3a2e14; --status-stale-fg: #e0b465;
+      --status-closed-bg: #262b31; --status-closed-fg: #a9b2bd;
+      --status-unavailable-bg: #3d2022; --status-unavailable-fg: #eb9c97;
+      --feed-current-bg: #262b31; --feed-current-fg: #a9b2bd;
+      --feed-delayed-bg: #2f2743; --feed-delayed-fg: #b9a6ea;
+      --feed-unknown-bg: #17333a; --feed-unknown-fg: #8fc9d3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 1400px; margin: 0 auto; padding: 20px 20px 48px; }
+  h1 { font-size: 20px; line-height: 1.3; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; font-weight: 620; }
+  .page-head {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+    padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  .head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .meta { color: var(--muted); font-size: 12px; margin: 0; }
+  /* 状态/错误条：空时占位为 0，不弹窗 */
+  #status:empty { display: none; }
+  #status {
+    margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius); font-size: 13px;
+    background: var(--surface); border: 1px solid var(--border); border-left-width: 3px;
+  }
+  #status[data-tone="error"] { border-left-color: var(--up); color: var(--up); }
+  #status[data-tone="ok"] { border-left-color: var(--down); color: var(--muted); }
+  #auto-refresh { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+  /* 网格子项默认 min-width:auto 会被 nowrap 表格撑破页面 */
+  .layout > *, .stack > * { min-width: 0; }
+  @media (min-width: 1024px) { .layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+  /* minmax(0,1fr)：canvas 的 720px 固有宽度不许把轨道撑破 */
+  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+  section.card, form.card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  section.card > p, section.card > .meta { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+  #groups { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .group { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+  .group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .group-head label { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 12rem; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .group-head input { flex: 1 1 6rem; width: auto; min-width: 6rem; max-width: 18rem; }
+  .count { color: var(--muted); font-size: 12px; }
+  .empty-row { color: var(--muted); font-size: 12px; padding: 8px 0; }
+  .empty-state {
+    border: 1px dashed var(--border-strong); border-radius: var(--radius);
+    padding: 16px; margin: 0 0 12px; color: var(--muted); font-size: 13px;
+  }
+  .empty-state strong { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
+  .empty-state button { margin-top: 10px; }
+  /* 表格 */
+  .table-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--border); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  caption { text-align: left; color: var(--muted); font-size: 12px; padding: 6px 8px; caption-side: top; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--surface); color: var(--muted); font-weight: 600; font-size: 12px;
+    border-bottom: 1px solid var(--border-strong); white-space: nowrap;
+  }
+  tbody tr:nth-child(even) { background: var(--stripe); }
+  tbody tr:hover { background: var(--hover); }
+  tbody tr:last-child td { border-bottom: none; }
+  table:focus-visible, table:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th.num { text-align: right; }
+  .unit { font-size: 11px; color: var(--muted); margin-left: 2px; }
+  .up { color: var(--up); }
+  .down { color: var(--down); }
+  .flat { color: var(--flat); }
+  .symbol { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .symbol small { color: var(--muted); }
+  /* 徽标 */
+  .badge {
+    display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 11px; line-height: 1.6;
+    white-space: nowrap; border: 1px solid transparent;
+  }
+  .b-fresh { background: var(--status-fresh-bg); color: var(--status-fresh-fg); }
+  .b-stale { background: var(--status-stale-bg); color: var(--status-stale-fg); }
+  .b-closed { background: var(--status-closed-bg); color: var(--status-closed-fg); }
+  .b-unavailable { background: var(--status-unavailable-bg); color: var(--status-unavailable-fg); }
+  .b-feed-current { background: var(--feed-current-bg); color: var(--feed-current-fg); }
+  .b-feed-delayed { background: var(--feed-delayed-bg); color: var(--feed-delayed-fg); }
+  .b-feed-unknown { background: var(--feed-unknown-bg); color: var(--feed-unknown-fg); }
+  .b-tag { background: transparent; color: var(--muted); border-color: var(--border-strong); }
+  .badges { display: inline-flex; gap: 4px; flex-wrap: nowrap; }
+  .note { display: block; color: var(--up); font-size: 11px; margin-top: 2px; }
+  /* 表单与按钮 */
+  form.inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-top: 10px; }
+  #add-alert { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; align-items: end; }
+  #add-alert button { grid-column: 1 / -1; justify-self: start; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, select {
+    font: inherit; font-size: 13px; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input:user-invalid, select:user-invalid { border-color: var(--up); }
+  button {
+    font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+    transition: background-color .12s, border-color .12s, opacity .12s;
+  }
+  button:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); }
+  button:active:not(:disabled) { background: var(--stripe); transform: translateY(1px); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+  button.ghost { border-color: transparent; color: var(--muted); padding: 3px 8px; }
+  button.ghost:hover:not(:disabled) { color: var(--text); }
+  .row-actions { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+  #alert-rules { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+  #alert-rules li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+  }
+  #alert-rules .rule-text { flex: 1 1 12rem; font-variant-numeric: tabular-nums; }
+  #alert-events td { white-space: nowrap; }
+  .canvas-wrap { overflow: hidden; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 10px; }
+  #history-chart { display: block; width: 100%; height: auto; }
+  @media (max-width: 640px) {
+    main { padding: 14px 12px 40px; }
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    table { min-width: 34rem; }
+    #add-alert { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
 <body>
   <main>
-    <h1>自选分组</h1>
+    <header class="page-head">
+      <div>
+        <h1>panwatch 盯盘</h1>
+        <p class="meta">本地优先 · 沪深 A 股自选、日 K 与阈值提醒</p>
+      </div>
+      <div class="head-actions">
+        <button id="refresh-quotes" type="button" class="primary">刷新行情</button>
+        <span id="refresh-summary" class="meta" role="status" aria-live="polite"></span>
+      </div>
+    </header>
     <p id="status" role="status" aria-live="polite"></p>
     <p id="auto-refresh" role="status"></p>
-    <p><button id="refresh-quotes" type="button">刷新行情</button> <span id="refresh-summary" role="status" aria-live="polite"></span></p>
-    <ul id="groups"></ul>
-    <section id="history" aria-labelledby="history-title" hidden>
-      <h2 id="history-title">日 K</h2>
-      <p id="history-status" role="status" aria-live="polite"></p>
-      <canvas id="history-chart" width="720" height="220" aria-hidden="true"></canvas>
-      <table tabindex="0"><caption>已收盘未复权日 K，价格单位：元；成交量供应商单位未确证，留空</caption><thead><tr><th scope="col">日期</th><th scope="col">开</th><th scope="col">收</th><th scope="col">高</th><th scope="col">低</th><th scope="col">量</th></tr></thead><tbody id="history-rows"></tbody></table>
-    </section>
-    <section aria-labelledby="alerts-title">
-      <h2 id="alerts-title">阈值提醒</h2>
-      <p id="alert-degraded" role="status" aria-live="polite"></p>
-      <p>提醒基于供应商报价，可能延时或口径未知；请查看事件的行情时间及口径。</p>
-      <form id="add-alert">
-        <label>标的 <select name="stockId" required></select></label>
-        <label>指标 <select name="kind"><option value="price">价格（元）</option><option value="changeBps">涨跌幅（%）</option></select></label>
-        <label>方向 <select name="direction"><option value="up">上穿</option><option value="down">下穿</option></select></label>
-        <label>阈值 <input name="threshold" type="number" step="any" required></label>
-        <button>添加规则</button>
-      </form>
-      <ul id="alert-rules"></ul>
-      <table><caption>最近 100 条提醒事件</caption><thead><tr><th>时间</th><th>标的</th><th>规则</th><th>观测值</th><th>阈值</th><th>方向</th><th>来源</th><th>口径</th></tr></thead><tbody id="alert-events"></tbody></table>
-    </section>
-    <form id="add-group"><label>新分组名称 <input name="name" required maxlength="100"></label> <button>新建分组</button></form>
+    <div class="layout">
+      <div class="stack">
+        <section class="card" aria-labelledby="watchlist-title">
+          <h2 id="watchlist-title">自选分组</h2>
+          <div id="groups-empty" class="empty-state" hidden>
+            <strong>还没有自选标的</strong>
+            在下方分组里选择市场、输入六位代码（如 600519、000001）即可加入自选并获得报价。
+            <button id="empty-focus" type="button">去添加标的</button>
+          </div>
+          <ul id="groups"></ul>
+          <form id="add-group" class="inline" style="margin-top:14px">
+            <label>新分组名称 <input name="name" required maxlength="100"></label>
+            <button type="submit">新建分组</button>
+          </form>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card" id="history" aria-labelledby="history-title" hidden>
+          <h2 id="history-title">日 K</h2>
+          <p id="history-status" class="meta" role="status" aria-live="polite"></p>
+          <div class="canvas-wrap"><canvas id="history-chart" width="720" height="220" aria-hidden="true"></canvas></div>
+          <div class="table-scroll">
+            <table tabindex="0"><caption>已收盘未复权日 K，价格单位：元；成交量供应商单位未确证，留空</caption><thead><tr><th scope="col">日期</th><th scope="col" class="num">开</th><th scope="col" class="num">收</th><th scope="col" class="num">高</th><th scope="col" class="num">低</th><th scope="col" class="num">量</th></tr></thead><tbody id="history-rows"></tbody></table>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="alerts-title">
+          <h2 id="alerts-title">阈值提醒</h2>
+          <p id="alert-degraded" class="meta" role="status" aria-live="polite"></p>
+          <p class="meta">提醒基于供应商报价，可能延时或口径未知；请核对事件的行情时间与口径。</p>
+          <form id="add-alert">
+            <label>标的 <select name="stockId" required></select></label>
+            <label>指标 <select name="kind"><option value="price">价格（元）</option><option value="changeBps">涨跌幅（%）</option></select></label>
+            <label>方向 <select name="direction"><option value="up">上穿</option><option value="down">下穿</option></select></label>
+            <label>阈值 <input name="threshold" type="number" step="any" required></label>
+            <button type="submit">添加规则</button>
+          </form>
+          <ul id="alert-rules"></ul>
+          <div class="table-scroll" style="margin-top:12px">
+            <table><caption>最近 100 条提醒事件</caption><thead><tr><th scope="col">时间</th><th scope="col">标的</th><th scope="col">规则</th><th scope="col" class="num">观测值</th><th scope="col" class="num">阈值</th><th scope="col">方向</th><th scope="col">来源</th><th scope="col">口径</th></tr></thead><tbody id="alert-events"></tbody></table>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
   <script type="module">
     const status = document.querySelector('#status');
     const refreshSummary = document.querySelector('#refresh-summary');
-    const STATUS_LABEL = { fresh: '新鲜', stale: '过期', closed: '收市' };
+    const STATUS_LABEL = { fresh: '新鲜', stale: '过期', closed: '收市', unavailable: '不可用' };
     const ERROR_LABEL = { timeout: '超时', 'rate-limited': '限流', unavailable: '不可用', 'bad-payload': '数据非法', unsupported: '不支持' };
-    const FEED_LABEL = { delayed: '延时口径', unknown: '口径未知' };
+    const FEED_LABEL = { current: '实时口径', delayed: '延时口径', unknown: '口径未知' };
     // 价格存万分之一元、涨跌幅存基点；只在显示时换算，空值保持无值。
-    function quoteText(stock) {
+    function setStatus(text, tone) {
+      status.textContent = text;
+      if (tone) status.dataset.tone = tone; else status.removeAttribute('data-tone');
+    }
+    function badge(text, className) {
+      if (!text) return null;
+      const node = document.createElement('span');
+      node.className = `badge ${className}`;
+      node.textContent = text;
+      return node;
+    }
+    function cell(text, className) {
+      const node = document.createElement('td');
+      if (className) node.className = className;
+      node.textContent = text;
+      return node;
+    }
+    function quoteRow(stock, group) {
       const quote = stock.quote;
-      const failure = stock.lastError ? `本轮失败：${ERROR_LABEL[stock.lastError]}` : '';
-      if (!quote || quote.last === null) return ['无报价', failure].filter(Boolean).join(' · ');
-      const parts = [
-        `${(quote.last / 10000).toFixed(2)} 元`,
-        quote.changeBps === null ? '无涨跌幅' : `${quote.changeBps >= 0 ? '+' : ''}${(quote.changeBps / 100).toFixed(2)}%`,
-        quote.asOfMs === null ? '时间未知' : new Date(quote.asOfMs).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
-        STATUS_LABEL[quote.status],
-        FEED_LABEL[quote.feedMode] || '',
-        failure,
-      ];
-      return parts.filter(Boolean).join(' · ');
+      const row = document.createElement('tr');
+      const name = document.createElement('td');
+      name.className = 'symbol';
+      name.append(stock.name ? `${stock.code} ${stock.name}` : stock.code);
+      if (stock.status === 'pending') name.append(' ', badge('待验证', 'b-tag'));
+      if (stock.status === 'invalid') name.append(' ', badge('供应商不支持', 'b-tag'));
+      row.append(name);
+      const priced = Boolean(quote) && quote.last !== null;
+      const priceCell = document.createElement('td');
+      priceCell.className = 'num';
+      priceCell.append(priced ? (quote.last / 10000).toFixed(2) : '—');
+      if (priced) {
+        const unit = document.createElement('span');
+        unit.className = 'unit';
+        unit.textContent = '元';
+        priceCell.append(unit);
+      }
+      const changed = Boolean(quote) && quote.changeBps !== null;
+      const tone = !changed ? '' : quote.changeBps > 0 ? 'up' : quote.changeBps < 0 ? 'down' : 'flat';
+      const changeCell = cell(changed ? `${quote.changeBps > 0 ? '+' : ''}${(quote.changeBps / 100).toFixed(2)}%` : '—', `num ${tone}`.trim());
+      const timeCell = cell(quote && quote.asOfMs !== null ? new Date(quote.asOfMs).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—', 'num');
+      const stateCell = document.createElement('td');
+      const badges = document.createElement('span');
+      badges.className = 'badges';
+      if (quote) {
+        badges.append(badge(STATUS_LABEL[quote.status] || quote.status, `b-${quote.status}`));
+        const feed = badge(FEED_LABEL[quote.feedMode] || quote.feedMode, `b-feed-${quote.feedMode}`);
+        if (feed) badges.append(feed);
+      } else badges.append(badge(stock.lastError ? '本轮失败' : '无报价', 'b-unavailable'));
+      stateCell.append(badges);
+      if (stock.lastError) {
+        const note = document.createElement('span');
+        note.className = 'note';
+        note.textContent = `本轮失败：${ERROR_LABEL[stock.lastError] || stock.lastError}`;
+        stateCell.append(note);
+      }
+      row.append(priceCell, changeCell, timeCell, stateCell);
+      const actions = document.createElement('td');
+      const actionBox = document.createElement('div');
+      actionBox.className = 'row-actions';
+      const showBars = document.createElement('button');
+      showBars.type = 'button';
+      showBars.className = 'ghost';
+      showBars.textContent = '日 K';
+      showBars.addEventListener('click', () => showHistory(stock));
+      const removeStock = document.createElement('button');
+      removeStock.type = 'button';
+      removeStock.className = 'ghost';
+      removeStock.textContent = '移除';
+      removeStock.addEventListener('click', async () => {
+        try { await change(`/api/groups/${encodeURIComponent(group.id)}/stocks/${encodeURIComponent(stock.id)}`, 'DELETE'); }
+        catch (error) { setStatus(error.message, 'error'); }
+      });
+      actionBox.append(showBars, removeStock);
+      actions.append(actionBox);
+      row.append(actions);
+      return row;
     }
     const groups = document.querySelector('#groups');
     let historyRequest = 0;
@@ -63,7 +328,7 @@
       document.querySelector('#history-title').textContent = `${stock.code} ${stock.name || ''} 日 K`;
       message.textContent = '加载中…';
       rows.replaceChildren();
-      canvas.hidden = true;
+      canvas.parentElement.hidden = true;
       try {
         const response = await fetch(`/api/stocks/${encodeURIComponent(stock.id)}/bars?days=120`);
         if (!response.ok) throw new Error('日 K 服务不可用');
@@ -72,15 +337,18 @@
         message.textContent = `${data.unavailable && !data.bars.length ? '无缓存、供应商不可用' : data.missing ? `数据缺口：${data.missing.from} 至 ${data.missing.to}` : '已显示缓存与最新已收盘日 K'}（来源：${data.sourceId}）`;
         for (const bar of data.bars) {
           const row = document.createElement('tr');
-          for (const value of [bar.tradeDate, ...[bar.open, bar.close, bar.high, bar.low].map((price) => (price / 10000).toFixed(2)), bar.volumeShares ?? '无数据']) {
-            const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
-          }
+          const dateCell = cell(bar.tradeDate);
+          row.append(dateCell);
+          for (const price of [bar.open, bar.close, bar.high, bar.low]) row.append(cell((price / 10000).toFixed(2), 'num'));
+          row.append(cell(String(bar.volumeShares ?? '—'), 'num'));
           rows.append(row);
         }
         if (data.bars.length) {
-          canvas.hidden = false;
+          canvas.parentElement.hidden = false;
           const ctx = canvas.getContext('2d');
           ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fbf';
+          ctx.lineWidth = 1.5;
           const values = data.bars.map((bar) => bar.close);
           const min = Math.min(...values), max = Math.max(...values);
           ctx.beginPath();
@@ -103,7 +371,7 @@
         throw new Error({ 'group-limit': '最多只能创建 10 个分组', 'invalid-name': '分组名称不能为空或超过 100 字', 'default-group': '默认分组不能删除', 'not-group': '分组不存在', 'not-stock': '标的不在该分组', 'duplicate-in-group': '该分组已添加此标的', 'stock-limit': '全局最多添加 50 只不同标的', 'invalid-code': '请选择沪市或深市，并输入六位数字代码', 'invalid-rule': '规则内容无效', 'invalid-threshold': '阈值无效，价格必须大于零', 'rule-limit': '每只标的最多四条规则', 'stock-not-watched': '标的不在自选，无法启用规则' }[error] || '操作失败');
       }
       await refresh();
-      status.textContent = '操作成功';
+      setStatus('操作成功', 'ok');
     }
     async function refresh() {
       const response = await fetch('/api/state');
@@ -116,63 +384,81 @@
         document.querySelector('#auto-refresh').textContent = `${labels[s.reason]}${s.reason === 'calendar-uncovered' ? ` ${s.date}` : ''}${next}`;
       }
       const stocks = new Map(state.stocks.map((stock) => [stock.id, stock]));
+      document.querySelector('#groups-empty').hidden = state.stocks.length > 0;
       renderAlerts(state);
       groups.replaceChildren();
       for (const group of state.groups) {
         const item = document.createElement('li');
+        item.className = 'group';
         const form = document.createElement('form');
+        form.className = 'group-head';
         const label = document.createElement('label');
-        label.textContent = '分组名称 ';
+        label.textContent = '分组名称';
         const input = document.createElement('input');
         input.value = group.name;
         input.required = true;
         input.maxLength = 100;
         label.append(input);
         const save = document.createElement('button');
+        save.type = 'submit';
         save.textContent = '保存名称';
-        form.append(label, save, `（${group.orderedStockIds.length} 只标的）`);
+        const count = document.createElement('span');
+        count.className = 'count';
+        count.textContent = `${group.orderedStockIds.length} 只标的`;
+        form.append(label, save, count);
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
           try { await change(`/api/groups/${encodeURIComponent(group.id)}`, 'PATCH', input.value); }
-          catch (error) { status.textContent = error.message; }
+          catch (error) { setStatus(error.message, 'error'); }
         });
         if (!group.isDefault) {
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.textContent = '删除';
+          remove.className = 'ghost';
+          remove.textContent = '删除分组';
           remove.addEventListener('click', async () => {
             try { await change(`/api/groups/${encodeURIComponent(group.id)}`, 'DELETE'); }
-            catch (error) { status.textContent = error.message; }
+            catch (error) { setStatus(error.message, 'error'); }
           });
-          form.append(' ', remove);
+          form.append(remove);
         }
-        const stockList = document.createElement('ul');
+        item.append(form);
+        const scroll = document.createElement('div');
+        scroll.className = 'table-scroll';
+        const table = document.createElement('table');
+        const caption = document.createElement('caption');
+        caption.textContent = '报价口径：供应商报价，可能延时或口径未知';
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        for (const [text, className] of [['标的', ''], ['最新价', 'num'], ['涨跌幅', 'num'], ['行情时间', 'num'], ['状态', ''], ['操作', 'num']]) {
+          const th = document.createElement('th');
+          th.scope = 'col';
+          if (className) th.className = className;
+          th.textContent = text;
+          headRow.append(th);
+        }
+        head.append(headRow);
+        const body = document.createElement('tbody');
         for (const stockId of group.orderedStockIds) {
           const stock = stocks.get(stockId);
           if (!stock) continue;
-          const stockItem = document.createElement('li');
-          stockItem.append(`${stock.code}${stock.name ? ` ${stock.name}` : ''}`);
-          if (stock.status === 'pending') stockItem.append('（待验证）');
-          if (stock.status === 'invalid') stockItem.append('（供应商不支持）');
-          stockItem.append(` — ${quoteText(stock)}`);
-          const showBars = document.createElement('button');
-          showBars.type = 'button';
-          showBars.textContent = '查看日 K';
-          showBars.addEventListener('click', () => showHistory(stock));
-          stockItem.append(' ', showBars);
-          const removeStock = document.createElement('button');
-          removeStock.type = 'button';
-          removeStock.textContent = '移除';
-          removeStock.addEventListener('click', async () => {
-            try { await change(`/api/groups/${encodeURIComponent(group.id)}/stocks/${encodeURIComponent(stock.id)}`, 'DELETE'); }
-            catch (error) { status.textContent = error.message; }
-          });
-          stockItem.append(' ', removeStock);
-          stockList.append(stockItem);
+          body.append(quoteRow(stock, group));
         }
+        if (!body.children.length) {
+          const emptyRow = document.createElement('tr');
+          const emptyCell = document.createElement('td');
+          emptyCell.colSpan = 6;
+          emptyCell.className = 'empty-row';
+          emptyCell.textContent = '该分组暂无标的，用下方表单添加。';
+          emptyRow.append(emptyCell);
+          body.append(emptyRow);
+        }
+        table.append(caption, head, body);
+        scroll.append(table);
         const stockForm = document.createElement('form');
+        stockForm.className = 'inline';
         const exchangeLabel = document.createElement('label');
-        exchangeLabel.textContent = '市场 ';
+        exchangeLabel.textContent = '市场';
         const exchange = document.createElement('select');
         exchange.name = 'exchange';
         for (const [value, labelText] of [['SSE', '沪市'], ['SZSE', '深市']]) {
@@ -183,16 +469,18 @@
         }
         exchangeLabel.append(exchange);
         const codeLabel = document.createElement('label');
-        codeLabel.textContent = ' 六位代码 ';
+        codeLabel.textContent = '六位代码';
         const code = document.createElement('input');
         code.name = 'code';
         code.inputMode = 'numeric';
         code.pattern = '[0-9]{6}';
         code.minLength = 6;
         code.maxLength = 6;
+        code.placeholder = '600519';
         code.required = true;
         codeLabel.append(code);
         const add = document.createElement('button');
+        add.type = 'submit';
         add.textContent = '添加标的';
         stockForm.append(exchangeLabel, codeLabel, add);
         stockForm.addEventListener('submit', async (event) => {
@@ -200,9 +488,9 @@
           try {
             await change(`/api/groups/${encodeURIComponent(group.id)}/stocks`, 'POST', { exchange: exchange.value, code: code.value });
             stockForm.reset();
-          } catch (error) { status.textContent = error.message; }
+          } catch (error) { setStatus(error.message, 'error'); }
         });
-        item.append(form, stockList, stockForm);
+        item.append(scroll, stockForm);
         groups.append(item);
       }
     }
@@ -221,27 +509,40 @@
       const rules = document.querySelector('#alert-rules'); rules.replaceChildren();
       for (const rule of state.alertRules || []) {
         const item = document.createElement('li');
-        item.append(`${rule.stockId} ${rule.kind === 'price' ? '价格' : '涨跌幅'} ${rule.direction === 'up' ? '上穿' : '下穿'} ${formatAlertValue(rule.kind, rule.threshold)} ${rule.enabled ? '启用' : '停用'} `);
-        const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = '编辑';
+        const text = document.createElement('span');
+        text.className = 'rule-text';
+        text.append(`${rule.stockId} ${rule.kind === 'price' ? '价格' : '涨跌幅'} ${rule.direction === 'up' ? '上穿' : '下穿'} ${formatAlertValue(rule.kind, rule.threshold)}`, ' ', badge(rule.enabled ? '启用' : '停用', rule.enabled ? 'b-fresh' : 'b-closed'));
+        item.append(text);
+        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'ghost'; edit.textContent = '编辑';
         edit.addEventListener('click', async () => {
           const value = prompt(`输入新阈值（${rule.kind === 'price' ? '元' : '%'}）`, String(rule.threshold / (rule.kind === 'price' ? 10000 : 100)));
           if (value === null || !value.trim()) return;
           const direction = prompt('方向：up 上穿，down 下穿', rule.direction);
           if (direction === null) return;
-          try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'PATCH', { threshold: parseAlertValue(rule.kind, value), direction }); } catch (error) { status.textContent = error.message; }
+          try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'PATCH', { threshold: parseAlertValue(rule.kind, value), direction }); } catch (error) { setStatus(error.message, 'error'); }
         });
-        const toggle = document.createElement('button'); toggle.type = 'button'; toggle.textContent = rule.enabled ? '停用' : '启用';
-        toggle.addEventListener('click', async () => { try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'PATCH', { enabled: !rule.enabled }); } catch (error) { status.textContent = error.message; } });
-        const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '删除';
-        remove.addEventListener('click', async () => { try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'DELETE'); } catch (error) { status.textContent = error.message; } });
-        item.append(edit, ' ', toggle, ' ', remove); rules.append(item);
+        const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'ghost'; toggle.textContent = rule.enabled ? '停用' : '启用';
+        toggle.addEventListener('click', async () => { try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'PATCH', { enabled: !rule.enabled }); } catch (error) { setStatus(error.message, 'error'); } });
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'ghost'; remove.textContent = '删除';
+        remove.addEventListener('click', async () => { try { await change(`/api/alerts/rules/${encodeURIComponent(rule.id)}`, 'DELETE'); } catch (error) { setStatus(error.message, 'error'); } });
+        item.append(edit, toggle, remove); rules.append(item);
       }
       const events = document.querySelector('#alert-events'); events.replaceChildren();
       for (const event of state.alertEvents || []) {
         const row = document.createElement('tr');
-        for (const value of [new Date(event.quoteAtMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }), event.stockId, `${event.kind === 'price' ? '价格' : '涨跌幅'} ${event.ruleId}`, formatAlertValue(event.kind, event.observedValue), formatAlertValue(event.kind, event.threshold), event.direction === 'up' ? '上穿' : '下穿', event.sourceId, FEED_LABEL[event.feedMode] || '当前口径']) {
-          const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-        }
+        const values = [
+          [new Date(event.quoteAtMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }), 'num'],
+          [event.stockId, 'symbol'],
+          [`${event.kind === 'price' ? '价格' : '涨跌幅'} ${event.ruleId.slice(0, 8)}`, ''],
+          [formatAlertValue(event.kind, event.observedValue), 'num'],
+          [formatAlertValue(event.kind, event.threshold), 'num'],
+          [event.direction === 'up' ? '上穿' : '下穿', ''],
+          [event.sourceId, ''],
+        ];
+        for (const [value, className] of values) row.append(cell(value, className));
+        const feedCell = document.createElement('td');
+        feedCell.append(badge(FEED_LABEL[event.feedMode] || '当前口径', `b-feed-${event.feedMode}`));
+        row.append(feedCell);
         events.append(row);
       }
     }
@@ -249,9 +550,13 @@
       event.preventDefault();
       const form = event.currentTarget;
       try { await change('/api/alerts/rules', 'POST', { stockId: form.elements.stockId.value, kind: form.elements.kind.value, direction: form.elements.direction.value, threshold: parseAlertValue(form.elements.kind.value, form.elements.threshold.value), enabled: true }); form.elements.threshold.value = ''; }
-      catch (error) { status.textContent = error.message; }
+      catch (error) { setStatus(error.message, 'error'); }
     });
-    document.querySelector('#refresh-quotes').addEventListener('click', async () => {
+    document.querySelector('#refresh-quotes').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const label = button.textContent;
+      button.disabled = true;
+      button.textContent = '刷新中…';
       refreshSummary.textContent = '刷新中…';
       try {
         const response = await fetch('/api/quotes/refresh', { method: 'POST' });
@@ -260,19 +565,21 @@
         refreshSummary.textContent = `成功 ${result.okCount} 只，失败 ${result.failedCount} 只`;
         await refresh();
       } catch (error) { refreshSummary.textContent = error.message; }
+      finally { button.disabled = false; button.textContent = label; }
     });
+    document.querySelector('#empty-focus').addEventListener('click', () => document.querySelector('#groups input[name="code"]')?.focus());
     document.querySelector('#add-group').addEventListener('submit', async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
       try {
         await change('/api/groups', 'POST', new FormData(form).get('name'));
         form.reset();
-      } catch (error) { status.textContent = error.message; }
+      } catch (error) { setStatus(error.message, 'error'); }
     });
-    refresh().catch(() => { status.textContent = '读取分组失败'; });
+    refresh().catch(() => { setStatus('读取分组失败', 'error'); });
     setInterval(() => {
       if (document.querySelector('input:focus, select:focus, textarea:focus')) return;
-      refresh().catch(() => { status.textContent = '读取分组失败'; });
+      refresh().catch(() => { setStatus('读取分组失败', 'error'); });
     }, 5000);
   </script>
 </body>
