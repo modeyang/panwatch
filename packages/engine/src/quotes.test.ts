@@ -138,8 +138,11 @@ test("quote status separates freshness, feed mode and closed session", () => {
   assert.equal(quoteStatus(base, Q), "fresh");
   assert.equal(quoteStatus(base, Q + 61_000), "stale");
   assert.equal(quoteStatus(base, Q + 5 * 3_600_000), "closed");
-  assert.equal(quoteStatus({ ...base, feedMode: "unknown" }, Q), "stale");
-  assert.equal(quoteStatus({ ...base, feedMode: "delayed" }, Q), "stale");
+  assert.equal(quoteStatus({ ...base, feedMode: "unknown" }, Q), "fresh");
+  assert.equal(quoteStatus({ ...base, feedMode: "delayed" }, Q), "fresh");
+  assert.equal(quoteStatus({ ...base, asOfMs: Q + 1 }, Q), "stale");
+  assert.equal(quoteStatus({ ...base, asOfMs: Q - 60_000 }, Q), "fresh");
+  assert.equal(quoteStatus({ ...base, asOfMs: Q - 60_001 }, Q), "stale");
   assert.equal(quoteStatus({ ...base, asOfMs: null }, Q), "stale");
   // 时间早于当前交易段（13:00 起算）。
   assert.equal(quoteStatus({ ...base, asOfMs: Date.UTC(2026, 11, 1, 1, 20) }, Q), "stale");

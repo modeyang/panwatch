@@ -21,6 +21,26 @@ function fakeFetch(handler: (url: string, index: number) => Response | Promise<R
 const json = (body: string, init?: ResponseInit) => new Response(body, { status: 200, ...init });
 const noWait = { minIntervalMs: 0 };
 
+test("请求携带浏览器头，空响应与连接重置不误判为超时", async () => {
+  const headers: Headers[] = [];
+  const responses = [new Response(""), new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }), new DOMException("timeout", "TimeoutError")];
+  const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+    headers.push(new Headers(init?.headers));
+    const result = responses.shift()!;
+    if (result instanceof Error) throw result;
+    return result;
+  }) as typeof fetch;
+  const source = createEastmoneyQuoteSource({ fetch: fetcher, ...noWait });
+  for (const expected of [{ kind: "unavailable", httpStatus: "empty-reply" }, { kind: "unavailable", httpStatus: "empty-reply" }, { kind: "timeout" }]) {
+    const result = (await source.fetchQuotes(["SSE:600000"], AbortSignal.timeout(1_000))).get("SSE:600000");
+    assert.deepEqual(result, { ok: false, error: expected });
+  }
+  for (const header of headers) {
+    assert.match(header.get("user-agent") ?? "", /Chrome/);
+    assert.equal(header.get("referer"), "https://quote.eastmoney.com/");
+  }
+});
+
 test("maps a recorded two-stock sample into 万分之一元 and 基点", async () => {
   const { impl } = fakeFetch(() => json(two));
   const source = createEastmoneyQuoteSource({ fetch: impl, ...noWait });

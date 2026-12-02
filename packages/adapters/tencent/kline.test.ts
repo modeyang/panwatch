@@ -15,6 +15,14 @@ function sourceFor(body: string, status = 200) {
   return { source, calls };
 }
 
+test("腾讯 K 线请求携带浏览器 UA 与 Referer", async () => {
+  let headers: Headers | undefined;
+  const source = createTencentBarSource({ fetch: (async (_input: string | URL | Request, init?: RequestInit) => { headers = new Headers(init?.headers); return new Response(fixture("kline-600519.json")); }) as typeof fetch });
+  await source.fetchDailyBars({ stockId: "SSE:600519", from: "2026-11-25", to: "2026-11-26" }, AbortSignal.timeout(1_000));
+  assert.match(headers?.get("user-agent") ?? "", /Chrome/);
+  assert.equal(headers?.get("referer"), "https://gu.qq.com/");
+});
+
 test("parses date,open,close,high,low order and converts 手 to shares", async () => {
   const { source, calls } = sourceFor(fixture("kline-600519.json"));
   const result = await source.fetchDailyBars({ stockId: "SSE:600519", from: "2026-11-25", to: "2026-11-26" }, AbortSignal.timeout(1_000));

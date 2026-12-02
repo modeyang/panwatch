@@ -41,6 +41,19 @@ test("严格穿越、同时间戳忽略、回落后再穿越与唯一键去重",
   } finally { store.close(); }
 });
 
+test("取数失败保留基线，恢复后跨越阈值仍触发", () => {
+  const { store, alerts, sample, setTime } = setup();
+  try {
+    assert.ok(alerts.createRule(input).ok);
+    sample(99_900);
+    const baseline = store.listAlertBaselines();
+    setTime(start + 2000); alerts.evaluate([], [input.stockId]);
+    assert.deepEqual(store.listAlertBaselines(), baseline);
+    setTime(start + 3000); sample(100_000);
+    assert.equal(alerts.listEvents().length, 1);
+  } finally { store.close(); }
+});
+
 test("规则上限、负涨跌幅、启用约束和编辑版本", () => {
   const { store, groups, alerts } = setup();
   try {
