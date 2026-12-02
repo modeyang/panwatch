@@ -3,8 +3,9 @@
 ## 未发布
 
 - 完成 [#24](https://github.com/modeyang/panwatch/issues/24)（父 [#11](https://github.com/modeyang/panwatch/issues/11)）：给 `apps/web/index.html` 内联一份零依赖样式，把裸 HTML 做成可交付盯盘界面——页面标题/区块卡片/行三级层级，涨红跌绿 `--up:#cf2a2a` / `--down:#17864b`，状态徽标（fresh 蓝、stale 琥珀、closed 灰、unavailable 淡红）与口径徽标（实时灰、延时紫、未知青灰）各一色系，数字右对齐 + `tabular-nums`，粘性表头 + 斑马纹 + 行 hover，空态引导 + 加载态「刷新中…」+ 可见错误条，≥1024px 双栏、≤640px 单列并横向滚动表格。
-- 验证：`npm run typecheck` 通过、`npm test` 78 项通过；真服务 `PORT=8848`（腾讯源）实测加 600519/000001/300308、刷新成功 3 只、日 K 80 根、建 1 条规则；涨跌实测 `+2.06%`→`rgb(207,42,42)`、`-0.71%`→`rgb(23,134,75)`；三张截图见 `docs/design/screenshots/`。
-- 限制：截图时点为 2026-12-02 09:27（未开盘），状态徽标只能出现「收市 + 口径未知」；提醒事件的 2 条历史由引擎配合假时钟在开盘时段生成后入库，非真实盘中穿越。
+- 复审修 5 处：#24 事件表改显示规则快照可读描述（`600519 贵州茅台 价格 上穿 1475.00 元`，事件本就存 stockId/kind/direction/threshold，规则删后仍可读），事件表独占整行不再裁列，报价表改 4 列两行（价格/涨跌幅、状态/行情时间）避免挤压，移动端三个表格都带「可左右滑动查看更多列」提示，左右两栏等宽（左自选+提醒、右日 K），去掉与刷新计数重复的绿色「操作成功」条。
+- 验证：`npm run typecheck` 通过、`npm test` 78 项通过；真服务 `PORT=8848`（腾讯源）实测加 600519/000001/300308、刷新成功 3 只、日 K 80 根、建 1 条规则；涨跌实测 `+2.90%`→`rgb(207,42,42)`、`-0.77%`→`rgb(23,134,75)`；事件表在 1280 宽下 `table 1189px ≤ 容器 1191px`（无裁切），左栏 843px / 右栏 700px；四张截图见 `docs/design/screenshots/`。
+- 限制：截图时点为 2026-12-02 09:33–09:37（已开盘），行情 1 分钟级延时故状态多为「过期」；提醒事件的 2 条历史由引擎配合假时钟在开盘时段生成后入库，非真实盘中穿越。
 - 文件：`CHANGELOG.md`、`apps/web/index.html`、`docs/design/screenshots/{dashboard-desktop-1280,dashboard-mobile-390,empty-state-1280,error-bar-1280}.png`。
 
 - 核对 [#10](https://github.com/modeyang/panwatch/issues/10) 七项验收，补齐午休、乱序、时间未知和 SQLite 提交失败恢复测试；乱序报价不再清空提醒基线，提交失败时页面显示降级。
