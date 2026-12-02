@@ -2,6 +2,7 @@ import type { Bar, FeedMode, FetchIssue, Quote, QuoteOutcome, Result, Stock, Sto
 import type { BarQuery, BarSource, QuoteSource } from "../../engine/src/ports.ts";
 
 const DEFAULT_BASE_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get";
+const QUOTE_BASE_URLS = [DEFAULT_BASE_URL, "https://push2delay2.eastmoney.com/api/qt/ulist.np/get", "https://push2delay.eastmoney.com/api/qt/ulist.np/get"];
 const HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Referer: "https://quote.eastmoney.com/" };
 
 function networkIssue(error: unknown): FetchIssue {
@@ -21,7 +22,6 @@ const DAY_MS = 86_400_000;
 
 export interface EastmoneyQuoteOptions {
   baseUrl?: string;
-  feedMode?: FeedMode;
   fetch?: typeof fetch;
   batchSize?: number;
   minIntervalMs?: number;
@@ -153,9 +153,7 @@ function validTradeDate(value: string): boolean {
 
 export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}): QuoteSource {
   const sourceId = "eastmoney";
-  const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-  // 延时线路（push2delay）与实时口径未确证的线路都不标 current。
-  const feedMode = options.feedMode ?? (new URL(baseUrl).hostname.includes("push2delay") ? "delayed" : "unknown");
+  const baseUrls = options.baseUrl ? [options.baseUrl] : QUOTE_BASE_URLS;
   const doFetch = options.fetch ?? fetch;
   const batchSize = options.batchSize ?? BATCH_SIZE;
   const minIntervalMs = options.minIntervalMs ?? MIN_INTERVAL_MS;
@@ -166,7 +164,7 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
   // 同源并发上限 1：批次串行，跨调用也排队，保证最小间隔对所有请求生效。
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function requestBatch(ids: readonly string[], signal: AbortSignal): Promise<Map<string, QuoteOutcome>> {
+  async function requestBatch(baseUrl: string, ids: readonly string[], signal: AbortSignal): Promise<Map<string, QuoteOutcome>> {
     const results = new Map<string, QuoteOutcome>();
     const failAll = (issue: FetchIssue) => {
       for (const id of ids) results.set(id, { ok: false, error: issue });
@@ -176,7 +174,6 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
     const wait = minIntervalMs - (now() - lastStartMs);
     if (wait > 0) await sleep(wait);
     lastStartMs = now();
-    const receivedAtMs = now();
 
     let status: number;
     let headers: (name: string) => string | null;
@@ -192,6 +189,7 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
     }
     if (status !== 200) return failAll(issueOfStatus(status, headers));
     if (!text.trim()) return failAll({ kind: "unavailable", httpStatus: "empty-reply" } as FetchIssue);
+    const receivedAtMs = now();
 
     let payload: unknown;
     try {
@@ -211,9 +209,13 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
       if (typeof row.f12 === "string" && /^\d{6}$/.test(row.f12) && (row.f13 === 0 || row.f13 === 1)) bySecid.set(`${row.f13}.${row.f12}`, row);
     }
 
+    const hostname = new URL(baseUrl).hostname;
+    const mode = hostname === "push2.eastmoney.com" ? "current" : hostname.startsWith("push2delay") ? "delayed" : "unknown";
     for (const id of ids) {
       const [exchange, code] = id.split(":") as [StockExchange, string];
       const row = bySecid.get(secidOf(id) ?? "");
+      const asOfMs = typeof row?.f124 === "number" && Number.isFinite(row.f124) && row.f124 > 0 ? row.f124 * 1_000 : null;
+      const feedMode = mode === "current" && (asOfMs === null || receivedAtMs < asOfMs || receivedAtMs - asOfMs > 5_000) ? "delayed" : mode;
       const quote = row ? parseItem(row, id, receivedAtMs, sourceId, feedMode) : null;
       if (!quote) {
         results.set(id, { ok: false, error: { kind: "bad-payload" } });
@@ -242,9 +244,20 @@ export function createEastmoneyQuoteSource(options: EastmoneyQuoteOptions = {}):
           }
           const valid = batch.filter((id) => secidOf(id));
           if (limited || valid.length === 0) continue;
-          const outcomes = await requestBatch(valid, signal);
-          for (const [id, outcome] of outcomes) results.set(id, outcome);
-          limited = [...outcomes.values()].some((outcome) => !outcome.ok && outcome.error.kind === "rate-limited");
+          let unresolved = valid;
+          for (const baseUrl of baseUrls) {
+            const outcomes = await requestBatch(baseUrl, unresolved, signal);
+            unresolved = [];
+            for (const [id, outcome] of outcomes) {
+              if (outcome.ok) results.set(id, outcome);
+              else {
+                results.set(id, outcome);
+                if (outcome.error.kind === "rate-limited") limited = true;
+                else if (outcome.error.kind === "unavailable" || outcome.error.kind === "timeout") unresolved.push(id);
+              }
+            }
+            if (limited || unresolved.length === 0) break;
+          }
         }
         return results;
       });
