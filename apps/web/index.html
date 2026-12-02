@@ -224,10 +224,15 @@
             <label>阈值 <input name="threshold" type="number" step="any" required></label>
             <button type="submit">添加规则</button>
           </form>
+          <p id="alert-empty" class="meta" hidden>请先在自选分组中添加标的，再添加提醒规则。</p>
           <ul id="alert-rules"></ul>
         </section>
       </div>
       <div class="stack">
+        <section class="card" id="history-empty">
+          <h2>日 K</h2>
+          <p class="meta">暂无日 K，请先在左侧添加标的。</p>
+        </section>
         <section class="card" id="history" aria-labelledby="history-title" hidden>
           <h2 id="history-title">日 K</h2>
           <p id="history-status" class="meta" role="status" aria-live="polite"></p>
@@ -346,6 +351,7 @@
       const canvas = document.querySelector('#history-chart');
       const rows = document.querySelector('#history-rows');
       section.hidden = false;
+      document.querySelector('#history-empty').hidden = true;
       document.querySelector('#history-title').textContent = `${stock.code} ${stock.name || ''} 日 K`;
       message.textContent = '加载中…';
       rows.replaceChildren();
@@ -406,6 +412,13 @@
       }
       const stocks = new Map(state.stocks.map((stock) => [stock.id, stock]));
       document.querySelector('#groups-empty').hidden = state.stocks.length > 0;
+      const historyEmpty = document.querySelector('#history-empty');
+      historyEmpty.querySelector('p').textContent = state.stocks.length ? '请在左侧选择标的查看日 K。' : '暂无日 K，请先在左侧添加标的。';
+      if (!state.stocks.length) {
+        historyRequest++;
+        document.querySelector('#history').hidden = true;
+        historyEmpty.hidden = false;
+      }
       renderAlerts(state);
       groups.replaceChildren();
       for (const group of state.groups) {
@@ -528,16 +541,25 @@
       const select = alertForm.elements.stockId;
       const selected = select.value;
       select.replaceChildren();
+      select.disabled = state.stocks.length === 0;
+      alertForm.querySelector('button[type="submit"]').disabled = select.disabled;
+      document.querySelector('#alert-empty').hidden = !select.disabled;
+      if (select.disabled) {
+        const option = document.createElement('option'); option.textContent = '请先添加标的'; select.append(option);
+      }
       for (const stock of state.stocks) {
         const option = document.createElement('option'); option.value = stock.id; option.textContent = `${stock.code} ${stock.name || ''}`; select.append(option);
       }
       if ([...select.options].some((option) => option.value === selected)) select.value = selected;
+      const names = new Map(state.stocks.map((stock) => [stock.id, stock.name]));
       const rules = document.querySelector('#alert-rules'); rules.replaceChildren();
       for (const rule of state.alertRules || []) {
         const item = document.createElement('li');
         const text = document.createElement('span');
         text.className = 'rule-text';
-        text.append(`${rule.stockId} ${rule.kind === 'price' ? '价格' : '涨跌幅'} ${rule.direction === 'up' ? '上穿' : '下穿'} ${formatAlertValue(rule.kind, rule.threshold)}`, ' ', badge(rule.enabled ? '启用' : '停用', rule.enabled ? 'b-fresh' : 'b-closed'));
+        const code = rule.stockId.replace(/^(SSE|SZSE):/, '');
+        const name = names.get(rule.stockId);
+        text.append(`${code}${name ? ` ${name}` : ''} ${rule.kind === 'price' ? '价格' : '涨跌幅'} ${rule.direction === 'up' ? '上穿' : '下穿'} ${formatAlertValue(rule.kind, rule.threshold)}`, ' ', badge(rule.enabled ? '启用' : '停用', rule.enabled ? 'b-fresh' : 'b-closed'));
         item.append(text);
         const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'ghost'; edit.textContent = '编辑';
         edit.addEventListener('click', async () => {
@@ -554,7 +576,6 @@
         item.append(edit, toggle, remove); rules.append(item);
       }
       const events = document.querySelector('#alert-events'); events.replaceChildren();
-      const names = new Map(state.stocks.map((stock) => [stock.id, stock.name]));
       for (const event of state.alertEvents || []) {
         const row = document.createElement('tr');
         // 事件自带触发时的标的/指标/方向/阈值快照，规则删除后仍可读。
