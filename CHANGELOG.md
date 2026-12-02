@@ -4,7 +4,7 @@
 
 - 修复 [#13](https://github.com/modeyang/panwatch/issues/13) 盘中验收缺陷：东财报价/K线与腾讯报价/K线请求加入桌面 Chrome UA、来源 Referer；空响应及连接重置归类为带 `httpStatus: empty-reply` 的 unavailable，不混为 timeout；报价失败保留提醒基线，仅未知时间、早于当前交易段的旧时间或数据源变化清空，禁用/删除规则清理其基线；报价 fresh/stale 只看开市时行情时间差 0–60 秒，口径徽标独立显示。未加重试、退避层或 HTTP/领域字段。
 - 更新断言：`quotes.test.ts` 中 unknown/delayed 从 stale 改为 fresh，并新增未来时间、60 秒边界及 60 秒以上仍按时间判定；原因是 feedMode 只表述报价口径，不能推翻其 asOf 时效。新增 `alerts.test.ts` 成功样本→取数失败→恢复后跨越阈值仍触发测试；东财/腾讯请求头与 empty-reply/timeout 区分及两类 K 线 UA/Referer 测试。
-- 验证：`npm run typecheck`、`npm test`（83 项通过）；UI 截图 `docs/design/screenshots/quote-fresh-unknown-1280.png`。A 的实际验收尚未达标：主服务连续六轮为 `3/0, 3/0, 3/0, 0/3, 0/3, 0/3`；直连同一 push2delay 适配器六轮为 `3/0, 0/3, 0/3, 0/3, 3/0, 0/3`（格式 `ok/fail`）。失败各标的均带 `unavailable/httpStatus=empty-reply`；请求头测试通过，但目标源仍有间歇空回复，不能据此宣称满足 ≥5/6。
+- 验证：`npm run typecheck`、`npm test`（83 项通过）；GitHub CI 两项通过；PR https://github.com/modeyang/panwatch/pull/28；UI 截图 `docs/design/screenshots/quote-fresh-unknown-1280.png`。A 的实际验收尚未达标：主服务连续六轮为 `3/0, 3/0, 3/0, 0/3, 0/3, 0/3`；直连同一 push2delay 适配器六轮为 `3/0, 0/3, 0/3, 0/3, 3/0, 0/3`（格式 `ok/fail`）。失败各标的均带 `unavailable/httpStatus=empty-reply`；请求头测试通过，但目标源仍有间歇空回复，不能据此宣称满足 ≥5/6。
 - 文件：`CHANGELOG.md`、`docs/adr/0001-web-first-ports-and-adapters.md`、`packages/adapters/{eastmoney, tencent}/` 行情适配器与测试、`packages/engine/src/{alerts,quotes}.ts` 与测试、截图。
 
 - 完成 [#26](https://github.com/modeyang/panwatch/issues/26)：日 K 空态占位、无标的时禁用提醒表单入口并提示，规则显示代码及名称，名称缺失时显示代码。
